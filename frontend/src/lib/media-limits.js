@@ -20,6 +20,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   quotaMB: 200      // per profile on the server; 0 = no cap
 })
 
+export const MOTION_MAX_MB = 0.5          // a measured set's movement: about 3 KB, 15 with a body in it
 export const IMAGE_MAX_EDGE = 1600        // px, the long edge of a stored photo
 export const POSTER_EDGE = 480            // px, the long edge of every poster (list thumbnails)
 export const LOOP_MAX_SEC = 15            // a video up to this long loops silently like a GIF

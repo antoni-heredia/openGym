@@ -6,7 +6,7 @@
  * on the server under DATA_DIR/uploads/<uid>/<sha256>.<ext> (api/media.js). Everything here is
  * pure and has no imports, so the store, the sync, the editor and the tests can all use it.
  *
- *   MediaRef = { kind: 'image'|'gif'|'video'|'audio', hash, mime, size, width, height,
+ *   MediaRef = { kind: 'image'|'gif'|'video'|'audio'|'motion', hash, mime, size, width, height,
  *                dur?, codec?, poster?: { hash, mime, size, width, height }, at, local? }
 
  * `local: true` marks a set's form video kept on the phone that filmed it ("Keep videos on this
@@ -21,7 +21,7 @@
 
 export const HASH_RE = /^[0-9a-f]{64}$/
 
-/* The eight types that are ever stored, the same list as api/media.js MEDIA_TYPES. `playExt` is
+/* The nine types that are ever stored, the same list as api/media.js MEDIA_TYPES. `playExt` is
    the name a file gets in the phone's own folder: the WebView's local server types a file by its
    extension, and it hands out .mov as something the <video> element will not play, while the same
    bytes named .mp4 play (a MOV and an MP4 are the same container). */
@@ -35,7 +35,10 @@ export const MEDIA_MIMES = {
   'video/webm': { kind: 'video', category: 'video', ext: 'webm', playExt: 'webm' },
   // A sound of one's own for the rest timer (lib/user-sounds.js): always the WAV this app wrote
   // (lib/sound-ingest.js). Its width and height are 1: it has none, and the shape stays the same.
-  'audio/wav': { kind: 'audio', category: 'audio', ext: 'wav', playExt: 'wav' }
+  'audio/wav': { kind: 'audio', category: 'audio', ext: 'wav', playExt: 'wav' },
+  // How the load moved in a measured set (lib/motion/codec.ts), always written by this app. Its
+  // width and height are 1, as a sound's.
+  'application/vnd.opengym.motion': { kind: 'motion', category: 'motion', ext: 'ogm', playExt: 'ogm' }
 }
 // A poster is always a still this app encoded itself, so only the two formats the encoder writes.
 const POSTER_MIMES = new Set(['image/webp', 'image/jpeg'])
@@ -221,15 +224,16 @@ export function referencedFiles(state, { refs = stateMediaRefs(state) } = {}) {
  * server does not say it keeps them (`sets` false: GET /api/config without media.sets, whose GC
  * would sweep them). A file another ref names without those reasons still goes.
  */
-export function uploadableFiles(state, { sets = true, sounds = true, avatar = true } = {}) {
+export function uploadableFiles(state, { sets = true, sounds = true, avatar = true, motion = true } = {}) {
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
   const setRefs = new Set(state && typeof state === 'object' && Array.isArray(state.workouts) ? state.workouts.flatMap(setRefsOf) : [])
   // A sound of one's own goes only to a server that says it keeps them (media.sounds, v1.4.5):
   // an older one would refuse the WAV and sweep it.
+  // A measured set's movement likewise (media.motion, lib/motion/set-motion.ts).
   // The profile picture likewise (media.avatar, v1.4.5): an older server's GC would sweep it, so
   // there it stays on the device that has it.
   const avatarRef = state && typeof state === 'object' && isObj(state.avatar) ? state.avatar.m : null
-  const refs = stateMediaRefs(state).filter(m => isObj(m) && m.local !== true && (sets || !setRefs.has(m)) && (sounds || m.kind !== 'audio') && (avatar || m !== avatarRef))
+  const refs = stateMediaRefs(state).filter(m => isObj(m) && m.local !== true && (sets || !setRefs.has(m)) && (sounds || m.kind !== 'audio') && (motion || m.kind !== 'motion') && (avatar || m !== avatarRef))
   return referencedFiles(state, { refs })
 }
 

@@ -81,9 +81,10 @@ export function setSpanAt(rows: SetRow[], i: number): [number, number] {
 // What a copied set leaves behind (v1.3.11, swipe right or "Copy this set"): the tick and when it
 // happened, a hold's set-aside plan, the manual-weight marker (the copy follows a weight change
 // above it like any inherited row) and the drop/burst sub-rows, which belong to the set that was
-// actually done, and so does the set's form video (lib/set-videos.js). Weight, reps, time,
+// actually done, and so do the set's form video (lib/set-videos.js) and what
+// was measured of it (lib/motion/set-motion.ts). Weight, reps, time,
 // speed, effort, the warm-up phase, a pyramid's Max and the side layout all come along.
-const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'type', 'drops', 'clusters', 'media']
+const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'type', 'drops', 'clusters', 'media', 'motion']
 const bare = (src: SetRow): SetRow => {
   const out = { ...src }
   for (const k of NOT_COPIED) delete out[k]

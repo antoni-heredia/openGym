@@ -32,6 +32,9 @@ import WorkoutScrollAnchor from '../components/WorkoutScrollAnchor.jsx'
 import WorkoutChips from '../components/WorkoutChips.jsx'
 import { filmSetSheet, SetVideoBadge, ActiveSetVideo } from '../components/SetVideo.jsx'
 import { setVideoOf, filmTarget } from '../lib/set-videos.js'
+import { measureSet } from '../components/MeasureSet.jsx'
+import MotionPlayer, { MotionBadge } from '../components/MotionPlayer.jsx'
+import { detachMotion, motionOf, motionRefOf, nextToMeasure } from '../lib/motion/set-motion.ts'
 import { fmtClip } from '../lib/media-refs.js'
 import { supersetMeta } from '../lib/superset-meta.js'
 import { circuitOf } from '../lib/circuit.js'
@@ -237,7 +240,9 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const [videoAt, setVideoAt] = useState(null)
   // Rows are keyed by index: one added or removed above would put the player under another set.
   const rowCount = entry?.sets?.length
-  useEffect(() => { setVideoAt(null) }, [rowCount])
+  // The set whose measurement is open under its row (MotionPlayer.jsx), likewise.
+  const [motionAt, setMotionAt] = useState(null)
+  useEffect(() => { setVideoAt(null); setMotionAt(null) }, [rowCount])
   // Drops/bursts mutate the row in place — same card, not a new set with its own long rest.
   // A planned exercise (see the exercise's "Intensifier" config) arrives with these already
   // filled in by applyIntensifierPlan; these only add/edit/remove entries live from here on.
@@ -629,6 +634,9 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   // Settings → Modules → Effort off: no cardio chip either (the set menu keeps its row).
   const effortOn = isOn(S, 'effort')
   const filmAt = videosOn ? filmTarget(entry) : -1
+  // Measuring with the camera (components/MeasureSet.jsx): for loads that go up and down.
+  const motionOn = isOn(S, 'motion') && mode === 'reps'
+  const measureAt = motionOn ? nextToMeasure(entry, Math.max(0, filmTarget(entry))) : null
   const setTitle = (s, i) => isWarmupRow(s) ? t('Warm-up') : sideTagOf(s) ? t('Set {0} ({1})', setNumOf(s, i), sideTagOf(s)) : t('Set {0}', setNumOf(s, i))
   // A timed per-side hold is one set over two rows; its video sits on the first of them.
   const filmSet = i => {
@@ -670,6 +678,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
           // Your own form video of the set about to be done (lib/set-videos.js filmTarget). Under
           // More here: the set's own menu has it on show, one tap from the set number.
           filmAt >= 0 && { icon: 'camera', label: t('Film a set'), sub: setTitle(entry.sets[filmAt], filmAt), onClick: () => filmSet(filmAt) },
+          measureAt != null && { icon: 'gauge', label: t('Measure bar speed'), sub: setTitle(entry.sets[measureAt], measureAt), onClick: () => measureSet({ entry: entryIdx, set: measureAt }) },
           onNoProg && { icon: 'chartLineSlash', label: t('Don’t count for progression'), sub: t('This exercise, this session only'), on: entry.noProg === true, onClick: () => onNoProg(entry.noProg !== true) },
         ] },
       ] },
@@ -780,6 +789,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
           !videosOn ? null : video
             ? { icon: 'play', label: t('Watch your video'), sub: video.dur != null ? fmtClip(video.dur) : undefined, onClick: () => setVideoAt(spanStart) }
             : { icon: 'camera', label: t('Film this set'), sub: t('Check your form later'), onClick: () => filmSet(i) },
+          motionOn && { icon: 'gauge', label: motionOf(entry.sets[spanStart]) ? t('Measure again') : t('Measure this set'), sub: t('Reps and speed, with the camera'), onClick: () => measureSet({ entry: entryIdx, set: spanStart }) },
           // A word about this one set (lib/set-notes.js), kept with the workout.
           { icon: 'note', label: noteHere ? t('Edit note') : t('Note'), sub: noteHere || t('A word about this set'), onClick: () => setNoteSheet(entryIdx, spanStart, warm ? t('Warm-up') : t('Set {0}', setNumOf(s, i))) },
           // A colour of your own for this set (lib/set-tags.js): up here once the set has one, under
@@ -1124,6 +1134,12 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
           {!pairTail && setVideoOf(s) && <>
             {videosOn && <SetVideoBadge m={setVideoOf(s)} open={videoAt === i} onToggle={() => setVideoAt(videoAt === i ? null : i)} />}
             {videosOn && videoAt === i && <ActiveSetVideo m={setVideoOf(s)} at={{ entry: entryIdx, set: i }} label={setTitle(s, i)} refilmTitle={t('Film {0}', setTitle(s, i))} />}
+          </>}
+          {/* What the camera measured of it: the badge, and the movement right under the row on a tap. */}
+          {!pairTail && motionOn && motionOf(s) && <>
+            <MotionBadge n={motionOf(s)} open={motionAt === i} onToggle={() => setMotionAt(motionAt === i ? null : i)} />
+            {motionAt === i && <div className="fv-inline"><MotionPlayer m={motionRefOf(s)} n={motionOf(s)}
+              onRemove={() => { setMotionAt(null); update(st => { detachMotion(st, { entry: entryIdx, set: i }) }) }} /></div>}
           </>}
           {/* Drop-sets and rest-pause bursts extend this same row — no long rest, no new set.
               A planned exercise arrives with these already filled in (applyIntensifierPlan);

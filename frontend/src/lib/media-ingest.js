@@ -273,8 +273,9 @@ export async function ingestMediaFile(file, limits = DEFAULT_LIMITS, deps = {}) 
   const lim = { ...DEFAULT_LIMITS, ...limits }
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer())
   const sniffed = sniffKind(head)
-  // A sound is not an exercise's picture: it goes through lib/sound-ingest.js, never here.
-  if (!sniffed || sniffed.kind === 'audio') throw new MediaError('type')
+  // A sound is not an exercise's picture: it goes through lib/sound-ingest.js, never here. Nor is
+  // a set's movement, which this app writes itself (lib/motion).
+  if (!sniffed || sniffed.kind === 'audio' || sniffed.kind === 'motion') throw new MediaError('type')
   const out = sniffed.kind === 'video' ? await video(file, sniffed, lim, d)
     : sniffed.kind === 'gif' ? await gif(file, lim, d)
     : await photo(file, sniffed, lim, d)

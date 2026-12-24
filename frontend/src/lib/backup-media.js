@@ -24,7 +24,8 @@ import { sniffKind } from './media-sniff.js'
 import { sha256Hex } from './sha256.js'
 import { mediaStore } from './media-store.js'
 import { setVideosOf } from './set-videos.js'
-import { DEFAULT_LIMITS, MB } from './media-limits.js'
+import { setMotionRefs } from './motion/set-motion.ts'
+import { DEFAULT_LIMITS, MB, MOTION_MAX_MB } from './media-limits.js'
 import { t } from './i18n-core.ts'
 import { sanitizeAvatar } from './avatar.js'
 
@@ -59,11 +60,12 @@ export function sanitizeCustomMedia(state) {
   }
   for (const w of Array.isArray(state?.workouts) ? state.workouts : []) {
     if (!w || typeof w !== 'object') continue
-    // A set's form video (lib/set-videos.js): the same checks, one video per set.
+    // A set's form video (lib/set-videos.js) and its measured movement (lib/motion/set-motion.ts):
+    // the same checks, one of each per set.
     for (const e of Array.isArray(w.entries) ? w.entries : []) {
       for (const st of Array.isArray(e?.sets) ? e.sets : []) {
         if (!st || typeof st !== 'object' || !('media' in st)) continue
-        const v = setVideosOf(st)
+        const v = [...setVideosOf(st), ...setMotionRefs(st)]
         if (v.length) st.media = v; else delete st.media
       }
     }
@@ -151,7 +153,7 @@ export async function readBackupFile(file) {
  */
 export async function storeBackupMedia(files, { media = mediaStore, limits = DEFAULT_LIMITS } = {}) {
   let stored = 0, skipped = 0
-  const cap = { image: limits.imageMB, gif: limits.gifMB, video: limits.videoMB, audio: limits.audioMB || AUDIO_MB }
+  const cap = { image: limits.imageMB, gif: limits.gifMB, video: limits.videoMB, audio: limits.audioMB || AUDIO_MB, motion: MOTION_MAX_MB }
   for (const { hash, entry } of files) {
     try {
       const head = new Uint8Array(await entry.blob.slice(0, 64).arrayBuffer())

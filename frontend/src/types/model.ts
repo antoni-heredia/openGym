@@ -59,6 +59,8 @@ export interface SetRow {
   max?: boolean
   /** A warm-up you set yourself, which a re-ramp leaves alone (workout-model.ts markWarmupEdited). */
   edited?: boolean
+  /** What the camera measured of this set, rep by rep (lib/motion/set-motion.ts). */
+  motion?: unknown
   /** 'manual' once the load was changed by hand, so a weight cascade leaves it (lib/history/row-edit.ts). */
   weightOrigin?: string
   [key: string]: unknown

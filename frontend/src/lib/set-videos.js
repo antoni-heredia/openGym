@@ -125,7 +125,8 @@ export function attachSetVideo(state, { entry, set }, ref, { local = false } = {
   else delete m.local
   const had = setVideosOf(row).length > 0
   if (!had && workoutSetVideos(state.active).length >= WORKOUT_SET_VIDEOS_MAX) return 'full'
-  row.media = [m]
+  // The set's measured movement (lib/motion/set-motion.ts) sits on the same list and stays.
+  row.media = [m, ...row.media?.filter?.(x => isObj(x) && x.kind === 'motion') || []]
   return had ? 'replaced' : 'added'
 }
 
