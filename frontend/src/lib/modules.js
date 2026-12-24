@@ -30,7 +30,7 @@ export const MODULES = [
     desc: 'Beginner to Elite for your main lifts, measured against your body weight.' },
   { id: 'videos', group: 'training', icon: 'camera', tint: 'var(--teal)', title: 'Form videos',
     desc: 'Film a set and watch it back right under the row.' },
-  { id: 'motion', group: 'training', icon: 'gauge', tint: 'var(--indigo)', title: 'Bar speed',
+  { id: 'motion', group: 'training', icon: 'chartLine', tint: 'var(--indigo)', title: 'Bar speed',
     desc: 'Point the camera at the bar: reps, speed and path of every set.' },
   { id: 'watch', group: 'training', icon: 'watch', tint: 'var(--grey)', title: 'Watch',
     desc: 'Log sets from your wrist on an Apple Watch, Wear OS, Garmin or Zepp watch.' },

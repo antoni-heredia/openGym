@@ -3,6 +3,7 @@
 // lib/motion/set-motion.ts; a set whose file is on another phone still shows its numbers.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t, tn } from '../lib/i18n.js'
+import { dateLocale } from '../lib/i18n-core.ts'
 import { fmtNum } from '../lib/format.ts'
 import { nameIn } from '../lib/a11y-name.js'
 import { mediaStore } from '../lib/media-store.js'
@@ -22,7 +23,8 @@ const BONES = [
   ['l_hip', 'l_knee'], ['l_knee', 'l_ankle'], ['r_hip', 'r_knee'], ['r_knee', 'r_ankle'],
 ]
 
-export const fmtSpeed = v => fmtNum(Math.round(v * 100) / 100)
+/** Always two decimals: a tenth of a metre a second is the difference between easy and failing. */
+export const fmtSpeed = v => v.toLocaleString(dateLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const pct = x => Math.round(x * 100)
 /** "0.31 m/s · 28% slower": a set in a line. */
 export const motionLine = n => t('{0} m/s', fmtSpeed(n.reps.reduce((a, r) => a + r.mean, 0) / n.reps.length)) + (n.loss != null && pct(n.loss) > 0 ? ' · ' + t('{0}% slower', pct(n.loss)) : '')
@@ -30,7 +32,7 @@ export const motionLine = n => t('{0} m/s', fmtSpeed(n.reps.reduce((a, r) => a +
 /** The badge under a set row: how many reps were seen and how fast, a tap opens the player. */
 export function MotionBadge({ n, open, onToggle }) {
   return <button type="button" className={'fv-badge' + (open ? ' on' : '')} aria-expanded={open} onClick={onToggle}>
-    <Icon name="gauge" />
+    <Icon name="chartLine" />
     <span>{tn('{0} rep', '{0} reps', n.reps.length)}</span>
     <span className="dim">{motionLine(n)}</span>
     <Icon name={open ? 'chevronUp' : 'chevronDown'} />
@@ -55,7 +57,7 @@ export function RepColumns({ reps, sel = -1, onPick }) {
 export function RepTable({ reps, sel = -1 }) {
   const s = v => (v == null ? '–' : fmtNum(Math.round(v * 10) / 10))
   return <table className="mo-table">
-    <thead><tr><th scope="col">{t('Rep')}</th><th scope="col">m/s</th><th scope="col">{t('Up')}</th><th scope="col">{t('Down')}</th><th scope="col">{t('Pause')}</th><th scope="col">cm</th></tr></thead>
+    <thead><tr><th scope="col">{t('Rep')}</th><th scope="col">m/s</th><th scope="col">{t('Up')}</th><th scope="col">{t('Down')}</th><th scope="col">{t('Paused for')}</th><th scope="col">cm</th></tr></thead>
     <tbody>{reps.map((r, i) => <tr key={i} className={sel === i ? 'on' : undefined}>
       <th scope="row">{i + 1}{r.doubt && <span title={t('The bar was out of sight for a moment')} aria-label={t('The bar was out of sight for a moment')}> ?</span>}</th>
       <td>{fmtSpeed(r.mean)}</td><td>{s(r.up)}</td><td>{s(r.down)}</td><td>{s(r.pause)}</td><td>{Math.round(r.rom * 100)}</td>

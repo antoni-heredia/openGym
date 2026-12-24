@@ -678,7 +678,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
           // Your own form video of the set about to be done (lib/set-videos.js filmTarget). Under
           // More here: the set's own menu has it on show, one tap from the set number.
           filmAt >= 0 && { icon: 'camera', label: t('Film a set'), sub: setTitle(entry.sets[filmAt], filmAt), onClick: () => filmSet(filmAt) },
-          measureAt != null && { icon: 'gauge', label: t('Measure bar speed'), sub: setTitle(entry.sets[measureAt], measureAt), onClick: () => measureSet({ entry: entryIdx, set: measureAt }) },
+          measureAt != null && { icon: 'chartLine', label: t('Measure bar speed'), sub: setTitle(entry.sets[measureAt], measureAt), onClick: () => measureSet({ entry: entryIdx, set: measureAt }) },
           onNoProg && { icon: 'chartLineSlash', label: t('Don’t count for progression'), sub: t('This exercise, this session only'), on: entry.noProg === true, onClick: () => onNoProg(entry.noProg !== true) },
         ] },
       ] },
@@ -789,7 +789,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
           !videosOn ? null : video
             ? { icon: 'play', label: t('Watch your video'), sub: video.dur != null ? fmtClip(video.dur) : undefined, onClick: () => setVideoAt(spanStart) }
             : { icon: 'camera', label: t('Film this set'), sub: t('Check your form later'), onClick: () => filmSet(i) },
-          motionOn && { icon: 'gauge', label: motionOf(entry.sets[spanStart]) ? t('Measure again') : t('Measure this set'), sub: t('Reps and speed, with the camera'), onClick: () => measureSet({ entry: entryIdx, set: spanStart }) },
+          motionOn && { icon: 'chartLine', label: motionOf(entry.sets[spanStart]) ? t('Measure again') : t('Measure this set'), sub: t('Reps and speed, with the camera'), onClick: () => measureSet({ entry: entryIdx, set: spanStart }) },
           // A word about this one set (lib/set-notes.js), kept with the workout.
           { icon: 'note', label: noteHere ? t('Edit note') : t('Note'), sub: noteHere || t('A word about this set'), onClick: () => setNoteSheet(entryIdx, spanStart, warm ? t('Warm-up') : t('Set {0}', setNumOf(s, i))) },
           // A colour of your own for this set (lib/set-tags.js): up here once the set has one, under

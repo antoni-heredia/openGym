@@ -42,7 +42,7 @@ describe('toHsv', () => {
   })
 })
 
-describe('pickDisc', () => {
+describe('pickDisc', { timeout: 30000 }, () => {
   it('finds the disc under a tap that is off its centre, with its size', () => {
     const p = picked(pickDisc(scene(720, 1280, [disc(300.4, 611.7)]), F, 310, 600))
     expect(p.disc.x).toBeCloseTo(300.4, 0)
@@ -63,7 +63,8 @@ describe('pickDisc', () => {
   })
 })
 
-describe('createTracker', () => {
+// Painting the frames is what takes the time, not following the disc.
+describe('createTracker', { timeout: 30000 }, () => {
   // Down and up again at up to 1.2 m/s with a pixel about 1.6 mm: some 25 px a frame.
   const path = (i: number) => ({ x: 350 + 6 * Math.sin(i / 9), y: 500 + 240 * (1 - Math.cos(i / 10)) / 2 })
   const start = (extra: Shape[] = []) => picked(pickDisc(scene(720, 1280, [...extra, disc(path(0).x, path(0).y)]), F, path(0).x, path(0).y))

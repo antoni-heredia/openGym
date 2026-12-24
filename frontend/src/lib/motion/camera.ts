@@ -13,7 +13,10 @@ export async function openCamera(video: HTMLVideoElement, { fps = 60 } = {}): Pr
   let stream: MediaStream
   try {
     // 720p is plenty: the disc is followed to a fraction of a pixel, and the rate matters more.
-    stream = await media.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: fps } } })
+    // `resizeMode: none` is the camera's own picture: Chrome otherwise crops one to the shape
+    // asked for, and an upright phone loses the top and the bottom of the lift.
+    const picture: MediaTrackConstraints & { resizeMode: ConstrainDOMString } = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: fps }, resizeMode: { ideal: 'none' } }
+    stream = await media.getUserMedia({ audio: false, video: picture })
   } catch (e) {
     const name = (e as { name?: string } | null)?.name
     throw (name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable') satisfies CameraError

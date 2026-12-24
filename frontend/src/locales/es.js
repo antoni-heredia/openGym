@@ -16,7 +16,7 @@ export default {
   "Rep": "Rep.",
   "Up": "Subida",
   "Down": "Bajada",
-  "Pause": "Pausa",
+  "Paused for": "Pausa",
   "The bar was out of sight for a moment": "La barra dejó de verse un momento",
   "How the load moved": "Cómo se movió la carga",
   "Moment of the set": "Momento de la serie",
