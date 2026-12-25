@@ -25,11 +25,14 @@ import { createTracker, pickDisc, GOOD_D } from '../lib/motion/track.ts'
 import { createSession, isSure, UPRIGHT } from '../lib/motion/session.ts'
 import { watchUp } from '../lib/motion/gravity.ts'
 import { trackOf } from '../lib/motion/codec.ts'
-import { bodyFirst, bodyOf, BONES, clearerSide, figureOf, headOf, JOINTS, leadOf, leadPoint, sideOn, trunkMm } from '../lib/motion/body.ts'
+import { bodyFirst, bodyOf, clearerSide, figureOf, jointsOf, leadOf, leadPoint, restsAt, sideOn, trunkMm, trunkOf } from '../lib/motion/body.ts'
+import { createCalm, glowOf, REST_GLOW } from '../lib/motion/figure.ts'
 import { createPoseFinder } from '../lib/motion/pose.ts'
 import { attachMotion, detachMotion, motionFile, motionOf, motionStaysHere, nextToMeasure, summaryOf } from '../lib/motion/set-motion.ts'
 import { discMm, setDiscMm, saysResult, setSaysResult, DISC_MM } from '../lib/motion/prefs.ts'
 import { fmtSec, fmtSpeed, motionLine, RepColumns } from './MotionPlayer.jsx'
+import { musclesOf } from '../lib/muscles.ts'
+import BodyFigure from './BodyFigure.jsx'
 import { Button, Stepper } from './ui.jsx'
 import Icon from './Icon.jsx'
 
@@ -63,7 +66,7 @@ export default function MeasureSet({ at, close }) {
   const ring = useRef(null)
   const [error, setError] = useState(null)      // null, 'denied' or 'unavailable'
   const [live, setLive] = useState(false)
-  const [ratio, setRatio] = useState(null)
+  const [size, setSize] = useState(null)        // the camera's picture, in pixels
   const [hint, setHint] = useState(null)        // why the last tap did not do
   const [phase, setPhase] = useState('aim')     // aim, ready, lost or lifting
   const [reps, setReps] = useState([])
@@ -78,6 +81,9 @@ export default function MeasureSet({ at, close }) {
   const lead = useRef(leadOf(ex)).current
   const [body, setBody] = useState(() => bodyFirst(ex))
   const [byDisc, setByDisc] = useState(false)
+  const [figure, setFigure] = useState(null)    // { joints, glow, near }: the body as it stands now
+  const [ending, setEnding] = useState(null)    // seconds until the set ends by itself, once it is close
+  const work = useRef(musclesOf(ex)).current
   const [aside, setAside] = useState(null)      // the lifter seen from the side: true, false, or not seen yet
   // What the frame loop reads without being started again.
   const now = useRef({})
@@ -87,7 +93,7 @@ export default function MeasureSet({ at, close }) {
   const trunk = trunkMm(S.heightCm)
   const newSession = width => createSession({ mm: width, axis, up: box.current.up })
   // By the body: its point already comes with up as up (body.ts leadPoint).
-  const bodySession = () => createSession({ mm: trunk, body: true })
+  const bodySession = () => createSession({ mm: trunk, body: true, rests: restsAt(ex, lead) })
 
   const follow = (picked, t0, lost = false) => {
     const v = video.current
@@ -138,7 +144,7 @@ export default function MeasureSet({ at, close }) {
     if (!n) return
     const sure = isSure(set.analysis, set.byBody) && index != null
     setLast({ n, set, index, kept: false, sure })
-    if (aloud) speak(tn('{0} rep', '{0} reps', n.reps.length) + (n.loss != null ? '. ' + t('{0}% slower at the end', Math.round(n.loss * 100)) : ''), voiceOpts(now.current.S))
+    if (aloud) tell(t('Set done') + '. ' + tn('{0} rep', '{0} reps', n.reps.length) + (n.loss > 0.05 ? '. ' + t('{0}% slower at the end', Math.round(n.loss * 100)) : ''))
     if (sure) await keep(set, index)
   }
   const keep = async (set, index) => {
@@ -147,6 +153,15 @@ export default function MeasureSet({ at, close }) {
     const active = useStore.getState().S.active
     setTarget(nextToMeasure(active?.entries?.[at.entry], index))
   }
+  // Said on the phone's own voice, over the music. `cut`: at once, in place of what is being said.
+  const tell = (text, cut = false) => {
+    if (!now.current.says) return
+    speak(text, { ...voiceOpts(now.current.S), queue: !cut }).then(ok => {
+      if (ok || box.current.mute) return
+      box.current.mute = true
+      toast(t('This phone has no voice to say it with.'))
+    }).catch(() => {})
+  }
   const calls = useRef({})
   calls.current = { finish, complete, store }
 
@@ -154,11 +169,31 @@ export default function MeasureSet({ at, close }) {
   const step = (p, lost) => {
     const b = box.current
     const state = p === 'lifting' ? 'lifting' : lost ? 'lost' : 'ready'
-    if (state !== b.state) { b.state = state; setPhase(state); if (state === 'lifting') { setLast(null); b.shown = 0 } }
+    if (state !== b.state) {
+      b.state = state; setPhase(state)
+      if (state === 'lifting') { setLast(null); b.shown = 0; b.told = 0 }
+      // Once per opening: from three metres away it says that it sees you, and that it can be heard.
+      if (state === 'ready' && !b.greeted) { b.greeted = true; tell(t('Ready')) }
+    }
     const { reps: seen } = b.session.analysis
-    if (p === 'lifting' && seen.length !== b.shown) { b.shown = seen.length; setReps(seen.map(r => ({ mean: r.up.mean, up: r.up.t1 - r.up.t0 }))) }
-    if (p === 'done') { const set = b.session.take(); b.state = null; b.shown = 0; if (set) calls.current.finish(set) }
+    if (p === 'lifting' && seen.length !== b.shown) {
+      b.shown = seen.length
+      setReps(seen.map(r => ({ mean: r.up.mean, up: r.up.t1 - r.up.t0 })))
+      if (seen.length > b.told) { b.told = seen.length; tell(String(seen.length), true) }
+    }
+    const left = p === 'lifting' ? Math.ceil(b.session.endsIn(b.time)) : Infinity
+    const near = left > 0 && left <= 3 ? left : null
+    if (near !== b.near) { b.near = near; setEnding(near) }
+    if (p === 'done') end()
   }
+  // The set is over: by itself, or because someone said so.
+  const end = () => {
+    const b = box.current, set = b.session?.take(true)
+    b.state = null; b.shown = 0; b.near = null
+    setEnding(null); setPhase('ready')
+    if (set) calls.current.finish(set)
+  }
+
   const onPose = (pose, time) => {
     const b = box.current
     b.poses.push({ t: time, pose })
@@ -168,6 +203,12 @@ export default function MeasureSet({ at, close }) {
     b.view = view === null ? b.view ?? null : (b.view ?? (view ? 1 : 0)) * 0.9 + (view ? 0.1 : 0)
     const looks = b.view == null ? null : b.view > 0.5
     if (looks !== b.looks) { b.looks = looks; setAside(looks) }
+    // The muscles light up with the load: by the followed joint, or by the disc when there is one.
+    const size = trunkOf(pose) || 1
+    if (lead && !b.tracker && b.side) { const p = leadPoint(pose, lead, b.side, b.up, trunk); if (p) moved(b, time, -p.y / size) }
+    else if (b.tracker?.lostFor(time) < 0.3) { const d = b.tracker.disc; moved(b, time, (d.x * b.up.x + d.y * b.up.y) / size) }
+    b.calm ||= createCalm()
+    setFigure({ joints: b.calm(jointsOf(pose), time, size), glow: b.glow ?? REST_GLOW, near: b.side || clearerSide([pose], lead || { by: 'angle', angle: 'elbow', sign: 1 }) })
     if (b.tracker || !lead) return
     // The arm to go by is picked while nothing is happening, and kept through the set.
     if (!b.session) { b.session = bodySession(); b.seenAt = -Infinity }
@@ -186,7 +227,7 @@ export default function MeasureSet({ at, close }) {
   useEffect(() => {
     const v = video.current
     let stop = null, offFrames = null, done = false
-    const measure = () => { if (v.videoWidth) setRatio(v.videoWidth / v.videoHeight) }
+    const measure = () => { if (v.videoWidth) setSize({ w: v.videoWidth, h: v.videoHeight }) }
     const offUp = watchUp(up => { box.current.up = up; if (box.current.session?.phase === 'ready') box.current.session.setUp(up) })
     v.addEventListener('loadedmetadata', measure)
     v.addEventListener('resize', measure)
@@ -198,7 +239,8 @@ export default function MeasureSet({ at, close }) {
       if (!b.tracker && known && !b.tried && !now.current.body) { b.tried = true; follow(known, time, true) }
       const disc = b.tracker ? b.tracker.next(b.read, time) : null
       if (b.tracker) calls.current.step(b.session.push(time, disc), b.tracker.lostFor(time) > LOST)
-      draw(ring.current, v, disc, now.current.body && b.pose && time - b.pose.t < 0.5 ? b.pose.pose : null)
+      draw(ring.current, v, disc)
+      if (b.pose && time - b.pose.t > 0.8) { b.pose = null; setFigure(null) }
     }
     ;(async () => {
       let off
@@ -235,7 +277,8 @@ export default function MeasureSet({ at, close }) {
     })
     return () => {
       over = true
-      b.finder?.close(); b.finder = null; b.pose = null
+      b.finder?.close(); b.finder = null; b.pose = null; b.calm = null; b.trail = null
+      setFigure(null)
       if (!b.tracker) { b.session = null; b.state = null; setPhase('aim') }
     }
   }, [body])
@@ -264,9 +307,10 @@ export default function MeasureSet({ at, close }) {
   const drop = () => { update(s => { detachMotion(s, { entry: at.entry, set: last.index }) }); setTarget(last.index); setLast(null) }
 
   const say = error ? null
-    : body && !byDisc && lead && phase !== 'ready' ? t('Step into the picture')
+    : body && !byDisc && lead && (phase === 'aim' || phase === 'lost') ? t('Step into the picture')
     : phase === 'aim' ? t('Tap the disc on the bar')
     : phase === 'lost' ? t('Looking for the disc')
+    : phase === 'lifting' ? (ending ? t('Set done in {0}', ending) : null)
     : phase === 'ready' ? (byDisc && small ? t('Closer would be better') : body && aside === false ? t('Ready. From the side you also get angles') : t('Ready'))
     : null
   return <div className="mviewer mo-measure" role="dialog" aria-modal="true" aria-label={t('Measure')}>
@@ -277,8 +321,11 @@ export default function MeasureSet({ at, close }) {
       <button type="button" className={'iconbtn' + (says ? '' : ' off')} aria-label={t('Say the result')} aria-pressed={says} onClick={() => { setSays(!says); setSaysResult(!says) }}><Icon name="speaker" /></button>
     </div>
     <div className="pp-cam-stage" dir="ltr">
-      <div className="pp-cam-frame" style={ratio ? { '--r': ratio } : undefined} onClick={tap}>
+      <div className="pp-cam-frame" style={size ? { '--r': size.w / size.h } : undefined} onClick={tap}>
         <video ref={video} playsInline muted autoPlay />
+        {figure && size && <svg className="mo-ring" viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden="true">
+          <BodyFigure live joints={figure.joints} kind={S.body === 'female' ? 'female' : 'male'} work={work} glow={figure.glow} near={figure.near} />
+        </svg>}
         <canvas ref={ring} className="mo-ring" />
       </div>
       {error && <div className="pp-cam-error">{error === 'denied'
@@ -289,9 +336,10 @@ export default function MeasureSet({ at, close }) {
         {reps.length > 0 && <span>{byDisc ? t('{0} m/s', fmtSpeed(reps[reps.length - 1].mean)) : t('{0} s up', fmtSec(reps[reps.length - 1].up))}</span>}
       </div>}
       {phase !== 'lifting' && last && <div className="mo-big done"><b>{last.n.reps.length}</b><span>{motionLine(last.n)}</span></div>}
-      {(hint || (live && say)) && phase !== 'lifting' && <div className={'mo-say' + (hint ? ' warn' : phase === 'ready' && !small ? ' ok' : '')} role="status">{hint ? PICK_ERROR()[hint] : say}</div>}
+      {(hint || (live && say)) && <div className={'mo-say' + (hint ? ' warn' : phase === 'ready' && !small ? ' ok' : '')} role="status">{hint ? PICK_ERROR()[hint] : say}</div>}
     </div>
     <div className="mo-controls">
+      {phase === 'lifting' && <Button variant="primary" className="mo-end" icon="check" onClick={end}>{t('End set')}</Button>}
       {last && phase !== 'lifting' && <div className="mo-last">
         <RepColumns reps={last.n.reps} rough={last.n.by === 'body'} />
         <div className="mo-last-row">
@@ -316,29 +364,25 @@ export default function MeasureSet({ at, close }) {
   </div>
 }
 
-// The ring around the disc and the lines of the body, on a canvas the size of the frame.
-function draw(canvas, video, disc, pose) {
+// How brightly the muscles are lit, from the height of the load (in trunks) over the last moments.
+function moved(b, t, h) {
+  b.trail = [...(b.trail || []).filter(p => t - p.t < 0.3 && t > p.t), { t, h }]
+  const a = b.trail[0]
+  if (t - a.t < 0.1) return
+  const to = glowOf((h - a.h) / (t - a.t)), from = b.glow ?? REST_GLOW
+  // On at once, off slowly: a muscle does not blink at the top of a rep.
+  b.glow = from + (to > from ? 0.65 : 0.22) * (to - from)
+}
+
+// The ring around the disc, on a canvas the size of the frame.
+function draw(canvas, video, disc) {
   if (!canvas) return
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { canvas.width = video.videoWidth; canvas.height = video.videoHeight }
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   ctx.clearRect(0, 0, canvas.width, canvas.height)
-  const w = Math.max(3, canvas.width / 180)
-  if (pose) {
-    const at = id => pose[JOINTS.indexOf(id)]
-    ctx.lineCap = 'round'
-    // Light on dark, so it shows on any wall and any shirt.
-    for (const [width, colour] of [[w * 2.2, 'rgba(0,0,0,.45)'], [w * 1.2, '#fff']]) {
-      ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.fillStyle = colour
-      ctx.beginPath()
-      for (const [a, b] of BONES) { const p = at(a), q = at(b); if (p.c > 0.25 && q.c > 0.25) { ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y) } }
-      ctx.stroke()
-      const head = headOf(pose)
-      if (head) { ctx.beginPath(); ctx.arc(head.x, head.y, width * 1.6, 0, 2 * Math.PI); ctx.fill() }
-    }
-  }
   if (!disc) return
-  ctx.lineWidth = w
+  ctx.lineWidth = Math.max(3, canvas.width / 180)
   ctx.strokeStyle = '#fff'
   ctx.beginPath()
   ctx.arc(disc.x, disc.y, disc.d / 2 + ctx.lineWidth * 1.5, 0, 2 * Math.PI)

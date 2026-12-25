@@ -59,6 +59,9 @@ export interface AnalyseOptions {
   axis?: 'vertical' | 'path'
   /** The shortest way up that is a rep, in metres (MIN_ROM; a body trembles more than a disc). */
   minRom?: number
+  /** Where the exercise starts and rests, when that is known: a curl at the bottom, a squat at the
+   *  top. Else it is read off the first rep. */
+  rests?: 'top' | 'bottom'
 }
 
 /** Slower than this, in m/s, is standing still. */
@@ -248,7 +251,7 @@ const widestGap = (ts: Float64Array, t0: number, t1: number): number => {
 }
 
 /** The set in `samples` (in time order; a moment the load was not seen simply has no sample). */
-export function analyseSet(samples: Sample[], { axis = 'vertical', minRom = MIN_ROM }: AnalyseOptions = {}): SetAnalysis {
+export function analyseSet(samples: Sample[], { axis = 'vertical', minRom = MIN_ROM, rests }: AnalyseOptions = {}): SetAnalysis {
   const ok = samples.filter((s, i) => Number.isFinite(s.t) && Number.isFinite(s.x) && Number.isFinite(s.y) && (i === 0 || s.t > samples[i - 1]!.t))
   if (ok.length < 8) return EMPTY
   const ts = Float64Array.from(ok, s => s.t), xs = Float64Array.from(ok, s => s.x), ys = Float64Array.from(ok, s => s.y)
@@ -287,7 +290,7 @@ export function analyseSet(samples: Sample[], { axis = 'vertical', minRom = MIN_
   }
   const first = ups[0]!
   const before = lowerInto(first)
-  const start = before && before.amp >= 0.6 * first.amp ? 'top' as const : 'bottom' as const
+  const start = rests || (before && before.amp >= 0.6 * first.amp ? 'top' as const : 'bottom' as const)
 
   const reps: Rep[] = []
   for (const u of ups) {
@@ -310,6 +313,15 @@ export function analyseSet(samples: Sample[], { axis = 'vertical', minRom = MIN_
   }
   if (!reps.length) return EMPTY
   return { reps, start, loss: lossOf(reps.map(r => r.up.mean)), rom: median(reps.map(r => r.rom)) }
+}
+
+/** `a` without its last rep when that never came down, in a lift that rests at the bottom: a hand
+ *  going up to the phone, not a curl. */
+export function closed(a: SetAnalysis): SetAnalysis {
+  const last = a.reps[a.reps.length - 1]
+  if (a.start !== 'bottom' || a.reps.length < 2 || !last || last.down) return a
+  const reps = a.reps.slice(0, -1)
+  return { ...a, reps, loss: lossOf(reps.map(r => r.up.mean)), rom: median(reps.map(r => r.rom)) }
 }
 
 /** How much slower the last of `speeds` was than the fastest, 0 to 1; null under two. */

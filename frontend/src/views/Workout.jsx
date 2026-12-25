@@ -80,7 +80,7 @@ import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, is
 import { canMoveActiveWorkoutUnit, moveActiveWorkoutUnit, canMoveActiveWorkoutEntry, moveActiveWorkoutEntry, moveActiveWorkoutUnitTo } from '../lib/active-workout-order.js'
 import { useListReorder } from '../lib/use-list-reorder.js'
 import { nextOpenSet, workoutKeyAction } from '../lib/workout-keys.js'
-import { MUSCLE_NAME } from '../lib/muscles.ts'
+import { MUSCLE_NAME, musclesOf } from '../lib/muscles.ts'
 import FocusView from './FocusView.jsx'
 import { startOrPreview } from '../components/StartSheets.jsx'
 import { isPaused, canPause, pauseWorkout, resumeWorkout } from '../lib/workout-pause.js'
@@ -1138,7 +1138,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
           {/* What the camera measured of it: the badge, and the movement right under the row on a tap. */}
           {!pairTail && motionOn && motionOf(s) && <>
             <MotionBadge n={motionOf(s)} open={motionAt === i} onToggle={() => setMotionAt(motionAt === i ? null : i)} />
-            {motionAt === i && <div className="fv-inline"><MotionPlayer m={motionRefOf(s)} n={motionOf(s)}
+            {motionAt === i && <div className="fv-inline"><MotionPlayer m={motionRefOf(s)} n={motionOf(s)} work={musclesOf(ex)}
               onRemove={() => { setMotionAt(null); update(st => { detachMotion(st, { entry: entryIdx, set: i }) }) }} /></div>}
           </>}
           {/* Drop-sets and rest-pause bursts extend this same row — no long rest, no new set.

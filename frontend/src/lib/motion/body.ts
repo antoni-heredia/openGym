@@ -7,6 +7,7 @@
 // points at the camera halfway, and its angle jumps from straight to folded, while the height of the
 // hand is the same from every side. Only a movement that goes level (a row) or turns in place (a
 // leg extension) goes by its angle. Angles are given when the lifter is seen from the side.
+import type { AnalyseOptions } from './reps.ts'
 import type { Up } from './session.ts'
 import type { Rep, Sample } from './reps.ts'
 
@@ -129,6 +130,16 @@ export function leadOf(ex: Ex | null | undefined): Lead | null {
   return null
 }
 
+/** Where the exercise rests between reps: a squat or a press at the top, everything else at the
+ *  bottom, where the last rep ends too. Undefined for what could be either. */
+export function restsAt(ex: Ex | null | undefined, lead: Lead | null): AnalyseOptions['rests'] {
+  const n = (ex?.n || '').toLowerCase()
+  if (!lead) return undefined
+  if (/squat|lunge|push-up|push up|\bdips?\b|bench press|chest press|floor press/.test(n)) return 'top'
+  if (/press|step/.test(n)) return undefined
+  return 'bottom'
+}
+
 /** Whether measuring opens with the body on: where the lifter stands free and nothing is in front. */
 export const bodyFirst = (ex: Ex | null | undefined): boolean => !!leadOf(ex) && (['dumbbell', 'kettlebell', 'body weight', 'band', 'ez barbell', 'cable'].includes(ex?.eq || '') || /squat|deadlift|curl|overhead|military|standing/.test((ex?.n || '').toLowerCase()) && ex?.eq === 'barbell')
 
@@ -211,6 +222,15 @@ function calm(xs: Sample[], near = 0.16): Sample[] {
 export function headOf(p: Pose): Joint | null {
   const f = p.slice(0, 5).filter(j => sure(j, 0.2))
   return f.length ? { x: f.reduce((a, j) => a + j.x, 0) / f.length, y: f.reduce((a, j) => a + j.y, 0) / f.length, c: Math.max(...f.map(j => j.c)) } : null
+}
+
+/** What the lifter's joints are called in a pose, with the head: { l_wrist: { x, y }, … }. */
+export function jointsOf(p: Pose, least = 0.18): Record<string, { x: number; y: number }> {
+  const out: Record<string, { x: number; y: number }> = {}
+  JOINTS.slice(5).forEach((id, i) => { const j = p[i + 5]!; if (j.c >= least) out[id] = { x: j.x, y: j.y } })
+  const head = headOf(p)
+  if (head) out.head = { x: head.x, y: head.y }
+  return out
 }
 
 /** The lines of the figure. */

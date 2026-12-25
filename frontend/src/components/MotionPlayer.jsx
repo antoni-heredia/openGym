@@ -9,7 +9,9 @@ import { nameIn } from '../lib/a11y-name.js'
 import { mediaStore } from '../lib/media-store.js'
 import { fetchToStore } from '../lib/media-sync.js'
 import { decodeTrack, placeAt } from '../lib/motion/codec.ts'
-import { BONES } from '../lib/motion/body.ts'
+import { REST_GLOW } from '../lib/motion/figure.ts'
+import { useStore } from '../store/useStore.js'
+import BodyFigure from './BodyFigure.jsx'
 import { Slider } from './ui.jsx'
 import Icon from './Icon.jsx'
 
@@ -107,8 +109,10 @@ export function boundsOf(track) {
     x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); y0 = Math.min(y0, a.y); y1 = Math.max(y1, a.y)
   }
   if (!(x1 >= x0)) return { x: 0, y: 0, w: MIN_W, h: MIN_W }
-  const w = Math.max(MIN_W, x1 - x0 + 2 * PAD), h = y1 - y0 + 2 * PAD
-  return { x: (x0 + x1) / 2 - w / 2, y: y0 - PAD, w, h }
+  // A body reaches past its joints: the top of the head, the feet, the hands.
+  const pad = track.points.length > 1 ? 2.8 * PAD : PAD
+  const w = Math.max(MIN_W, x1 - x0 + 2 * pad), h = y1 - y0 + 2 * pad
+  return { x: (x0 + x1) / 2 - w / 2, y: y0 - pad, w, h }
 }
 
 // The path of a point between two moments, broken where it was not seen.
@@ -126,7 +130,16 @@ function pathOf(track, p, from, to) {
 
 const stillFor = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } }
 
-export default function MotionPlayer({ m, n, onRemove, autoPlay = true }) {
+/** How brightly the worked muscles are lit at `t`: as a rep goes up, half as it comes down. */
+export function glowAt(track, t) {
+  let glow = REST_GLOW
+  const ramp = (a, b, top) => { if (a >= 0 && t > a - 0.1 && t < b + 0.25) glow = Math.max(glow, REST_GLOW + (top - REST_GLOW) * Math.min(1, (t - a + 0.1) / 0.2, (b + 0.25 - t) / 0.35)) }
+  for (const r of track.reps) { ramp(r.up0, r.up1, 1); ramp(r.down0, r.down1, 0.5) }
+  return glow
+}
+
+export default function MotionPlayer({ m, n, work, onRemove, autoPlay = true }) {
+  const kind = useStore(s => (s.S.body === 'female' ? 'female' : 'male'))
   const { track, status } = useTrack(m)
   const [sel, setSel] = useState(-1)
   const [rate, setRate] = useState(1)
@@ -168,6 +181,8 @@ export default function MotionPlayer({ m, n, onRemove, autoPlay = true }) {
   const now = track ? Object.fromEntries(track.points.map(p => [p.id, placeAt(track, p, at)])) : {}
   const dot = bar && now[bar.id]
   const doing = track ? track.reps.findIndex(r => at >= (r.down0 >= 0 ? Math.min(r.down0, r.up0) : r.up0) && at <= Math.max(r.up1, r.down1)) : -1
+  const hasBody = !!(now.l_shoulder && now.r_shoulder)
+  const joints = hasBody ? Object.fromEntries(Object.entries(now).filter(([id, p]) => p && id !== 'bar').map(([id, p]) => [id, { x: p.x, y: -p.y }])) : null
   const grid = []
   if (box) for (let y = Math.ceil(box.y / GRID) * GRID; y < box.y + box.h; y += GRID) grid.push(y)
 
@@ -181,9 +196,8 @@ export default function MotionPlayer({ m, n, onRemove, autoPlay = true }) {
           {paths.down && <path className="mo-path down" d={paths.down} />}
           {paths.up && <path className="mo-path up" d={paths.up} />}
           <path className="mo-path trail" d={pathOf(track, bar, Math.max(from, at - 0.5), at)} />
-          {BONES.map(([a, b]) => now[a] && now[b] && <line key={a + b} className="mo-bone" x1={now[a].x} y1={-now[a].y} x2={now[b].x} y2={-now[b].y} />)}
-          {now.head && <circle className="mo-head" cx={now.head.x} cy={-now.head.y} r={box.h * 0.04} />}
-          {dot && <circle className="mo-dot" cx={dot.x} cy={-dot.y} r={box.h * 0.022} />}
+          {joints && <BodyFigure joints={joints} kind={kind} work={work || {}} glow={glowAt(track, at)} near={bar.id.startsWith('r_') ? 'r' : 'l'} />}
+          {dot && !(joints && bar.id !== 'bar') && <circle className="mo-dot" cx={dot.x} cy={-dot.y} r={box.h * 0.022} />}
         </svg>
         {doing >= 0 && <span className="mo-now">{t('Rep {0}', doing + 1)}</span>}
       </div>

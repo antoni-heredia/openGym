@@ -3,7 +3,7 @@
 // (the load has been still, or gone, for a few seconds) and hands it out. Nobody presses anything.
 //
 // Pure, on the clock of the frames, so a recorded video and the tests go through the same thing.
-import { analyseSet, EMPTY, type AnalyseOptions, type Sample, type SetAnalysis } from './reps.ts'
+import { analyseSet, closed, EMPTY, type AnalyseOptions, type Sample, type SetAnalysis } from './reps.ts'
 
 /** Which way is up in the frame, as a unit vector (the frame's y points down). */
 export interface Up { x: number; y: number }
@@ -47,13 +47,15 @@ export interface Session {
   push(t: number, disc: Point | null): SessionPhase
   /** The set that has ended (or, with `now`, the one going on), and back to waiting. */
   take(now?: boolean): MeasuredSet | null
+  /** Seconds until a set by the body ends by itself if no rep comes; Infinity while there is none. */
+  endsIn(t: number): number
   setUp(up: Up): void
 }
 
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); return s[s.length >> 1]! }
 
-export function createSession({ mm, axis = 'vertical', up = UPRIGHT, body = false }: SessionOptions): Session {
-  const options: AnalyseOptions = { axis, minRom: body ? BODY_ROM : undefined }
+export function createSession({ mm, axis = 'vertical', up = UPRIGHT, body = false, rests }: SessionOptions): Session {
+  const options: AnalyseOptions = { axis, minRom: body ? BODY_ROM : undefined, rests }
   let phase: SessionPhase = 'ready'
   let spots: Spot[] = []
   let sizes: number[] = []
@@ -77,19 +79,23 @@ export function createSession({ mm, axis = 'vertical', up = UPRIGHT, body = fals
     return x1 >= x0 && Math.hypot(x1 - x0, y1 - y0) * k <= STILL_ROOM
   }
 
-  // A body's set: no rep for longer than one takes, and never less than a hard breath.
-  const rested = (now: number): boolean => {
+  // A body's set: no rep for longer than one takes, and never less than a hard breath. Counted from
+  // when the last one stopped, not from its highest point: a hand that then goes on up to the phone
+  // would put that off for ever.
+  const restLeft = (now: number): number => {
     const { reps } = analysis, last = reps[reps.length - 1]
-    if (!last) return false
-    const each = reps.length > 1 ? (last.high - reps[0]!.high) / (reps.length - 1) : 0
-    return now - Math.max(last.high, last.down?.t1 ?? 0) > Math.max(RESTING, Math.min(9, 1.6 * each))
+    if (!last) return Infinity
+    const each = reps.length > 1 ? (last.up.t1 - reps[0]!.up.t1) / (reps.length - 1) : 0
+    return Math.max(RESTING, Math.min(9, 1.6 * each)) - (now - Math.max(last.up.t1, last.down?.t1 ?? 0))
   }
+  const rested = (now: number): boolean => restLeft(now) <= 0
 
   return {
     get phase() { return phase },
     get analysis() { return analysis },
     get mmPerPx() { return scale() },
     setUp(v) { dir = v },
+    endsIn: t => (body && phase === 'lifting' ? restLeft(t) : Infinity),
     push(t, seen) {
       if (phase === 'done') return phase
       // Someone nearer or farther than where the set was done: on the way to the phone.
@@ -122,7 +128,7 @@ export function createSession({ mm, axis = 'vertical', up = UPRIGHT, body = fals
       if (phase !== 'done' && !(now && analysis.reps.length)) return null
       const samples = metres()
       const steps = samples.slice(1).map((s, i) => s.t - samples[i]!.t)
-      const set: MeasuredSet = { analysis, samples, fps: steps.length ? Math.round(1 / median(steps)) : 0, mmPerPx: scale() || 0 }
+      const set: MeasuredSet = { analysis: body ? closed(analysis) : analysis, samples, fps: steps.length ? Math.round(1 / median(steps)) : 0, mmPerPx: scale() || 0 }
       phase = 'ready'; spots = []; analysis = EMPTY; looked = -Infinity
       return set
     },

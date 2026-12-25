@@ -1661,6 +1661,8 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
    movement played back with each rep's speed as a column. */
 .mo-ring{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .mo-measure .iconbtn.off{opacity:.45}
+.mo-measure .mviewer-bar{gap:6px}
+.mo-measure .mviewer-count{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mo-say{position:absolute;inset-inline:16px;bottom:14px;margin-inline:auto;width:fit-content;max-width:calc(100% - 32px);padding:8px 16px;border-radius:99px;
   background:rgba(0,0,0,.62);color:#fff;font-size:var(--fs-callout);font-weight:600;text-align:center;pointer-events:none}
 .mo-say.ok{background:var(--acc);color:var(--on-acc)}
@@ -1692,6 +1694,17 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
 .mo-path.up{stroke-width:2}
 .mo-path.trail{stroke-width:4}
 .mo-bone{stroke:var(--label-2);stroke-width:4;stroke-linecap:round;vector-effect:non-scaling-stroke}
+/* The muscle drawing as the lifter stands (BodyFigure.jsx): the body itself quiet, the worked muscles
+   over it in the accent, as bright as --glow says. */
+.bf-m{fill:var(--label-4);stroke:var(--surface-2);stroke-width:1.5;stroke-linejoin:round}
+.bf-w{fill:var(--acc);opacity:calc(var(--glow) * var(--w))}
+.bf .mo-bone{stroke:var(--label-2);stroke-width:1.5;opacity:.55}
+.bf-j{fill:var(--label);stroke:var(--surface-2);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.bf.live .bf-m{fill:rgba(20,22,28,.5);stroke:rgba(255,255,255,.5);stroke-width:2}
+.bf.live .bf-w{stroke:var(--acc);stroke-width:4;stroke-linejoin:round}
+.bf.live .mo-bone{stroke:#fff;opacity:.7}
+.bf.live .bf-j{fill:#fff;stroke:rgba(0,0,0,.55)}
+.mo-end{width:100%;min-height:52px;font-size:var(--fs-body)}
 .mo-head{fill:var(--label-2)}
 .mo-dot{fill:var(--acc);stroke:var(--surface-2);stroke-width:2;vector-effect:non-scaling-stroke}
 .mo-now{position:absolute;top:8px;inset-inline-start:12px;font-size:var(--fs-footnote);font-weight:600;color:var(--label-2)}

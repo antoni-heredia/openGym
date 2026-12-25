@@ -1,6 +1,10 @@
 // Spanish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
   // --- Measuring a set with the camera (lib/motion) ---
+  "End set": "Terminar serie",
+  "Set done": "Serie terminada",
+  "Set done in {0}": "Termina en {0}",
+  "This phone has no voice to say it with.": "Este móvil no tiene voz para decirlo.",
   "Out of sight for a moment": "Dejó de verse un momento",
   "Step into the picture": "Ponte dentro de la imagen",
   "Ready. From the side you also get angles": "Listo. De lado también verás los ángulos",

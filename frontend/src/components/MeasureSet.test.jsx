@@ -6,6 +6,8 @@ import React, { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 
+const said = vi.hoisted(() => [])
+vi.mock('../lib/speech.js', async o => ({ ...await o(), speak: async (text, opts) => { said.push([text, opts.queue]); return true } }))
 const cam = vi.hoisted(() => ({ frame: null, stopped: 0, fail: null, disc: null }))
 vi.mock('../lib/motion/camera.ts', () => ({
   openCamera: async v => {
@@ -69,6 +71,7 @@ async function lift(ups, t0 = 0, tail = 7) {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   localStorage.clear()
+  said.length = 0
   _setLangState('en')
   _setMediaStore(createMediaStore(memoryBackend()))
   Object.assign(cam, { frame: null, stopped: 0, fail: null, disc: null, pick: { colour: { h: 95, s: 0.8, v: 0.9 }, disc: disc(0, 0.38) } })
@@ -136,10 +139,10 @@ describe('by the body', () => {
   // A curl seen from the side: the hand goes up and down 0.4 trunks beside a trunk of 200 px.
   const JO = ['nose', 'l_eye', 'r_eye', 'l_ear', 'r_ear', 'l_shoulder', 'r_shoulder', 'l_elbow', 'r_elbow', 'l_wrist', 'r_wrist', 'l_hip', 'r_hip', 'l_knee', 'r_knee', 'l_ankle', 'r_ankle']
   const body = y => { const m = { shoulder: [360, 500], elbow: [365, 630], wrist: [400, 740 - y * 180], hip: [360, 700], knee: [365, 890], ankle: [360, 1080] }; return JO.map(id => { const [x, h] = m[id.slice(2)] || [370, 440]; return { x: x + (id[0] === 'r' ? 8 : 0), y: h, c: id[0] === 'l' ? 0.8 : 0.5 } }) }
-  const curl = async n => {
+  const curl = async (n, tail = 8) => {
     const legs = [{ to: 0, sec: 2 }]
     for (let i = 0; i < n; i++) legs.push({ to: 1, sec: 1.2 }, { to: 1, sec: 0.3 }, { to: 0, sec: 1.3 }, { to: 0, sec: 0.4 })
-    legs.push({ to: 0, sec: 8 })
+    legs.push({ to: 0, sec: tail })
     await act(async () => { for (const p of filmed(legs, { fps: 15, noise: 0.01 })) pose.on(body(p.y), p.t) })
     await act(async () => { await new Promise(r => setTimeout(r, 20)) })
   }
@@ -156,9 +159,41 @@ describe('by the body', () => {
     let view
     await act(async () => { view = render(<MotionPlayer m={motionRefOf(sets()[1])} n={n} autoPlay={false} />); await new Promise(r => setTimeout(r, 20)) })
     expect(view.querySelectorAll('.mo-bone').length).toBe(12)
-    expect(view.querySelector('.mo-head')).not.toBeNull()
+    expect(view.querySelectorAll('.bf-j').length).toBe(12)
     expect(view.textContent).toContain('Elbow')
     expect(view.textContent).not.toContain('m/s')
+  })
+  it('counts out loud, and says when the set is over', async () => {
+    await open()
+    await curl(4)
+    expect(said.map(x => x[0])).toEqual(['Ready', '1', '2', '3', '4', expect.stringMatching(/^Set done\. 4 reps/)])
+    expect(said[2][1]).toBe(false)
+  })
+  it('says nothing with the speaker off', async () => {
+    const host = await open()
+    await act(async () => { host.querySelector('[aria-label="Say the result"]').click() })
+    await curl(3)
+    expect(said).toEqual([])
+  })
+  it('the set can be ended by hand, without waiting', async () => {
+    const host = await open()
+    await curl(4, 0.6)
+    expect(motionOf(sets()[1])).toBeNull()
+    expect(host.querySelector('.mo-big b').textContent).toBe('4')
+    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'End set').click(); await new Promise(r => setTimeout(r, 20)) })
+    expect(motionOf(sets()[1]).reps.length).toBe(4)
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'End set')).toBe(false)
+  })
+  it('stands the muscle drawing over the lifter, the biceps lit as the hand goes up', async () => {
+    const host = await open()
+    await act(async () => { await import('../lib/body-geometry.js'); await new Promise(r => setTimeout(r, 30)) })
+    const at = async (from, to) => { await act(async () => { for (let i = 0; i <= 12; i++) pose.on(body(from + (to - from) * i / 12), (cam.t = (cam.t || 0) + 1 / 15)) }); return Number(host.querySelector('.bf').style.getPropertyValue('--glow')) }
+    const still = await at(0, 0), up = await at(0, 1), down = await at(1, 0)
+    expect(host.querySelectorAll('.bf-w').length).toBeGreaterThan(1)
+    expect(host.querySelectorAll('.bf-j').length).toBe(12)
+    expect(up).toBeGreaterThan(0.8)
+    expect(still).toBeLessThan(0.3)
+    expect(down).toBeLessThan(up)
   })
   it('switched off, or not possible here, it goes back to the disc', async () => {
     const host = await open()
