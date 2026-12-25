@@ -1684,6 +1684,9 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
 .mo-last{display:flex;flex-direction:column;gap:8px}
 .mo-last-row{display:flex;align-items:center;gap:8px;font-size:var(--fs-footnote)}
 .mo-last-row>span{flex:1;min-width:0}
+.mo-badge{max-width:calc(100% - 32px);white-space:nowrap}
+.mo-badge .dim{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mo-badge .icn{flex:none}
 .mo-player{display:flex;flex-direction:column;gap:10px}
 .mo-stage{position:relative;border-radius:12px;background:var(--surface-2);overflow:hidden}
 .mo-stage svg{display:block;width:100%;height:min(46vh,340px)}

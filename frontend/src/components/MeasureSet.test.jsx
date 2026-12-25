@@ -61,11 +61,14 @@ async function open(at = { entry: 0, set: 1 }) {
   await act(async () => {})
   return host
 }
+// Keeping a set hashes and stores a file first: wait for what is expected, not for a while.
+const until = async ok => { for (let i = 0; i < 300 && !ok(); i++) await act(async () => { await new Promise(r => setTimeout(r, 10)) }); expect(ok()).toBeTruthy() }
+const settled = () => until(() => !document.body.textContent.includes('Saving…'))
 const tapDisc = async host => { await act(async () => { host.querySelector('.pp-cam-frame').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 180, clientY: 450 })) }) }
 async function lift(ups, t0 = 0, tail = 7) {
   const legs = [{ to: 0.38, sec: 1.5 }, ...benchSet(ups), { to: 0.38, sec: tail }]
   await act(async () => { for (const p of filmed(legs, { from: 0.38, seed: 4 })) { cam.disc = disc(p.x, p.y); cam.frame(t0 + p.t) } })
-  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+  await settled()
 }
 
 beforeEach(() => {
@@ -106,7 +109,8 @@ describe('measuring', () => {
     await tapDisc(host)
     await lift([2])
     expect(motionOf(sets()[1])).toBeNull()
-    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); await new Promise(r => setTimeout(r, 20)) })
+    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save').click() })
+    await until(() => motionOf(sets()[1]))
     expect(motionOf(sets()[1]).reps.length).toBe(1)
   })
   it('closed right after the last rep, it keeps the set and lets go of the camera', async () => {
@@ -114,7 +118,8 @@ describe('measuring', () => {
     await tapDisc(host)
     await lift([1, 1.1], 0, 0.5)
     expect(motionOf(sets()[1])).toBeNull()
-    await act(async () => { mounted.pop().unmount(); await new Promise(r => setTimeout(r, 20)) })
+    await act(async () => { mounted.pop().unmount() })
+    await until(() => motionOf(sets()[1]))
     expect(motionOf(sets()[1]).reps.length).toBe(2)
     expect(cam.stopped).toBe(1)
   })
@@ -144,7 +149,7 @@ describe('by the body', () => {
     for (let i = 0; i < n; i++) legs.push({ to: 1, sec: 1.2 }, { to: 1, sec: 0.3 }, { to: 0, sec: 1.3 }, { to: 0, sec: 0.4 })
     legs.push({ to: 0, sec: tail })
     await act(async () => { for (const p of filmed(legs, { fps: 15, noise: 0.01 })) pose.on(body(p.y), p.t) })
-    await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+    await settled()
   }
   beforeEach(() => { pose.on = null; useStore.setState(s => ({ S: { ...s.S, active: { ...s.S.active, entries: [{ ...s.S.active.entries[0], id: '0312' }] } } })) })
   it('a hammer curl needs no disc: reps, angles and the figure, on its set', async () => {
@@ -157,7 +162,8 @@ describe('by the body', () => {
     expect(n.reps[0].max - n.reps[0].min).toBeGreaterThan(40)
     expect(n.reps[0].swing).toBeLessThan(5)
     let view
-    await act(async () => { view = render(<MotionPlayer m={motionRefOf(sets()[1])} n={n} autoPlay={false} />); await new Promise(r => setTimeout(r, 20)) })
+    await act(async () => { view = render(<MotionPlayer m={motionRefOf(sets()[1])} n={n} autoPlay={false} />) })
+    await until(() => !view.textContent.includes('Loading…'))
     expect(view.querySelectorAll('.mo-bone').length).toBe(12)
     expect(view.querySelectorAll('.bf-j').length).toBe(12)
     expect(view.textContent).toContain('Elbow')
@@ -166,7 +172,7 @@ describe('by the body', () => {
   it('counts out loud, and says when the set is over', async () => {
     await open()
     await curl(4)
-    expect(said.map(x => x[0])).toEqual(['Ready', '1', '2', '3', '4', expect.stringMatching(/^Set done\. 4 reps/)])
+    expect(said.map(x => x[0])).toEqual(['Ready to measure', '1', '2', '3', '4', expect.stringMatching(/^Set done\. 4 reps/)])
     expect(said[2][1]).toBe(false)
   })
   it('says nothing with the speaker off', async () => {
@@ -182,7 +188,8 @@ describe('by the body', () => {
     expect(host.querySelector('.mo-big b').textContent).toBe('4')
     // How long the rep took, not how long it had taken when it was counted.
     expect(parseFloat(host.querySelector('.mo-big span').textContent)).toBeGreaterThan(0.7)
-    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'End set').click(); await new Promise(r => setTimeout(r, 20)) })
+    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'End set').click() })
+    await until(() => motionOf(sets()[1]))
     expect(motionOf(sets()[1]).reps.length).toBe(4)
     expect([...host.querySelectorAll('button')].some(b => b.textContent === 'End set')).toBe(false)
   })
@@ -213,7 +220,8 @@ describe('watching it back', () => {
   it('draws the path, a column and a row per rep, and follows the rep that is picked', async () => {
     const set = await measured()
     let host
-    await act(async () => { host = render(<MotionPlayer m={motionRefOf(set)} n={motionOf(set)} autoPlay={false} />); await new Promise(r => setTimeout(r, 20)) })
+    await act(async () => { host = render(<MotionPlayer m={motionRefOf(set)} n={motionOf(set)} autoPlay={false} />) })
+    await until(() => !host.textContent.includes('Loading…'))
     expect(host.querySelector('.mo-dot')).not.toBeNull()
     expect(host.querySelectorAll('.mo-col').length).toBe(3)
     expect(host.querySelectorAll('.mo-table tbody tr').length).toBe(3)
@@ -226,7 +234,8 @@ describe('watching it back', () => {
     const set = await measured()
     _setMediaStore(createMediaStore(memoryBackend()))
     let host
-    await act(async () => { host = render(<MotionPlayer m={{ ...motionRefOf(set), local: true }} n={motionOf(set)} />); await new Promise(r => setTimeout(r, 20)) })
+    await act(async () => { host = render(<MotionPlayer m={{ ...motionRefOf(set), local: true }} n={motionOf(set)} />) })
+    await until(() => !host.textContent.includes('Loading…'))
     expect(host.textContent).toContain('on the phone that measured it')
     expect(host.querySelectorAll('.mo-table tbody tr').length).toBe(3)
   })

@@ -173,7 +173,7 @@ export default function MeasureSet({ at, close }) {
       b.state = state; setPhase(state)
       if (state === 'lifting') { setLast(null); b.shown = 0; b.told = 0 }
       // Once per opening: from three metres away it says that it sees you, and that it can be heard.
-      if (state === 'ready' && !b.greeted) { b.greeted = true; tell(t('Ready')) }
+      if (state === 'ready' && !b.greeted) { b.greeted = true; tell(t('Ready to measure')) }
     }
     const { reps: seen } = b.session.analysis
     // A rep counts halfway up; its speed and its time are only right once it is up.
@@ -313,7 +313,7 @@ export default function MeasureSet({ at, close }) {
     : phase === 'aim' ? t('Tap the disc on the bar')
     : phase === 'lost' ? t('Looking for the disc')
     : phase === 'lifting' ? (ending ? t('Set done in {0}', ending) : null)
-    : phase === 'ready' ? (byDisc && small ? t('Closer would be better') : body && aside === false ? t('Ready. From the side you also get angles') : t('Ready'))
+    : phase === 'ready' ? (byDisc && small ? t('Closer would be better') : body && aside === false ? t('Ready. From the side you also get angles') : t('Ready to measure'))
     : null
   return <div className="mviewer mo-measure" role="dialog" aria-modal="true" aria-label={t('Measure')}>
     <div className="mviewer-bar">
@@ -335,10 +335,10 @@ export default function MeasureSet({ at, close }) {
         : t('No camera available here.')}</div>}
       {phase === 'lifting' && <div className="mo-big" aria-live="polite">
         <b>{reps.length}</b>
-        {reps.length > 0 && <span>{byDisc ? t('{0} m/s', fmtSpeed(reps[reps.length - 1].mean)) : t('{0} s up', fmtSec(reps[reps.length - 1].up))}</span>}
+        {reps.length > 0 && <span dir="auto">{byDisc ? t('{0} m/s', fmtSpeed(reps[reps.length - 1].mean)) : t('{0} s up', fmtSec(reps[reps.length - 1].up))}</span>}
       </div>}
-      {phase !== 'lifting' && last && <div className="mo-big done"><b>{last.n.reps.length}</b><span>{motionLine(last.n)}</span></div>}
-      {(hint || (live && say)) && <div className={'mo-say' + (hint ? ' warn' : phase === 'ready' && !small ? ' ok' : '')} role="status">{hint ? PICK_ERROR()[hint] : say}</div>}
+      {phase !== 'lifting' && last && <div className="mo-big done"><b>{last.n.reps.length}</b><span dir="auto">{motionLine(last.n)}</span></div>}
+      {(hint || (live && say)) && <div className={'mo-say' + (hint ? ' warn' : phase === 'ready' && !small ? ' ok' : '')} role="status" dir="auto">{hint ? PICK_ERROR()[hint] : say}</div>}
     </div>
     <div className="mo-controls">
       {phase === 'lifting' && <Button variant="primary" className="mo-end" icon="check" onClick={end}>{t('End set')}</Button>}

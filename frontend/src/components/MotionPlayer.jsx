@@ -24,14 +24,15 @@ export const fmtSpeed = v => v.toLocaleString(dateLocale(), { minimumFractionDig
 export const fmtSec = v => v.toLocaleString(dateLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const pct = x => Math.round(x * 100)
 const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length
-/** "0.31 m/s · 28% slower": a set in a line. By the body alone a speed is only rough, so there it is
+/** "0.31 m/s · 28% slower": a set in a line (the mark before ≈ keeps "≈7%" in one piece in Arabic and
+ *  Hebrew). By the body alone a speed is only rough, so there it is
  *  how long each rep took to lift. */
 export const motionLine = n => (n.by === 'body' ? t('{0} s up', fmtSec(mean(n.reps.map(r => r.up)))) : t('{0} m/s', fmtSpeed(mean(n.reps.map(r => r.mean)))))
-  + (n.loss != null && pct(n.loss) > 0 ? ' · ' + t('{0}% slower', (n.by === 'body' ? '≈' : '') + pct(n.loss)) : '')
+  + (n.loss != null && pct(n.loss) > 0 ? ' · ' + t('{0}% slower', (n.by === 'body' ? '\u200e≈' : '') + pct(n.loss)) : '')
 
 /** The badge under a set row: how many reps were seen and how fast, a tap opens the player. */
 export function MotionBadge({ n, open, onToggle }) {
-  return <button type="button" className={'fv-badge' + (open ? ' on' : '')} aria-expanded={open} onClick={onToggle}>
+  return <button type="button" className={'fv-badge mo-badge' + (open ? ' on' : '')} aria-expanded={open} onClick={onToggle}>
     <Icon name="chartLine" />
     <span>{tn('{0} rep', '{0} reps', n.reps.length)}</span>
     <span className="dim">{motionLine(n)}</span>
@@ -74,7 +75,7 @@ export function RepTable({ n, sel = -1 }) {
     <thead><tr><th scope="col">{t('Rep')}</th>{cols.map(([h]) => <th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{reps.map((r, i) => <tr key={i} className={sel === i ? 'on' : undefined}>
       <th scope="row">{i + 1}{r.doubt && <span title={t('Out of sight for a moment')} aria-label={t('Out of sight for a moment')}> ?</span>}</th>
-      {cols.map(([h, f]) => <td key={h}>{f(r)}</td>)}
+      {cols.map(([h, f]) => <td key={h}><span dir="ltr">{f(r)}</span></td>)}
     </tr>)}</tbody>
   </table>
 }
