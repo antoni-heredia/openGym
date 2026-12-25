@@ -9,7 +9,7 @@ import { copyRowAt } from '../history/row-edit.ts'
 
 const samples = filmed(benchSet([1, 1.1, 1.5]), { from: 0.38 })
 const analysis = analyseSet(samples)
-const track = trackOf(samples, analysis.reps)!
+const track = trackOf([{ id: 'bar', samples }], analysis.reps)!
 const video = { kind: 'video', hash: 'a'.repeat(64), mime: 'video/mp4', size: 1000, width: 720, height: 1280, dur: 9, codec: 'avc1', at: 1 }
 const row = (extra = {}) => ({ w: 80, r: 6, done: false, ...extra })
 const live = () => ({ active: { entries: [{ id: '0025', sets: [row({ phase: 'warmup' }), row(), row(), row()] }] } })

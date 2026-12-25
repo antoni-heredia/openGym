@@ -20,7 +20,7 @@ const MAX_FRAMES = 18000
 const MAX_POINTS = 40
 const MAX_REPS = 200
 const LIMIT = 20000      // mm from the start: twenty metres
-const HOLE = 0.15        // s without a sample: the point was not seen, and is not drawn
+const HOLE = 0.2         // s without a sample: the point was not seen, and is not drawn
 
 export interface TrackPoint {
   id: string
@@ -56,22 +56,27 @@ export function onClock(samples: Sample[], t0: number, frames: number, hz = TRAC
   return out
 }
 
-/** The track of a set: its reps with a breath before and after, the lowest point at height 0. */
-export function trackOf(samples: Sample[], reps: Rep[], { hz = TRACK_HZ, margin = 0.6 } = {}): Track | null {
-  const first = reps[0], last = reps[reps.length - 1]
-  if (!first || !last || !samples.length) return null
-  const from = Math.max(samples[0]!.t, Math.min(first.low, first.down?.t0 ?? first.low) - margin)
-  const to = Math.min(samples[samples.length - 1]!.t, Math.max(last.high, last.down?.t1 ?? last.high) + margin)
+/** One point's samples in metres; `every` as in TrackPoint. */
+export interface Followed { id: string; samples: Sample[]; every?: number }
+
+/** The track of a set: its reps with a breath before and after, the lowest place at height 0. The
+ *  first point is the one the reps were counted by. */
+export function trackOf(points: Followed[], reps: Rep[], { hz = TRACK_HZ, margin = 0.6 } = {}): Track | null {
+  const first = reps[0], last = reps[reps.length - 1], lead = points[0]?.samples
+  if (!first || !last || !lead?.length) return null
+  const from = Math.max(lead[0]!.t, Math.min(first.low, first.down?.t0 ?? first.low) - margin)
+  const to = Math.min(lead[lead.length - 1]!.t, Math.max(last.high, last.down?.t1 ?? last.high) + margin)
   const frames = Math.min(MAX_FRAMES, Math.floor((to - from) * hz) + 1)
   if (!(frames > 1)) return null
-  const at = onClock(samples, from, frames, hz)
-  const seen = at.filter(p => p !== null)
-  if (!seen.length) return null
-  const y0 = Math.min(...seen.map(p => p.y)), x0 = seen[0]!.x
+  const ways = points.map(p => ({ id: p.id, every: p.every || 1, at: onClock(p.samples, from, frames, hz, p.every || 1) })).filter(p => p.at.some(a => a))
+  if (!ways.length || ways[0]!.id !== points[0]!.id) return null
+  let y0 = Infinity
+  for (const p of ways) for (const a of p.at) if (a) y0 = Math.min(y0, a.y)
+  const x0 = ways[0]!.at.find(a => a)!.x
   const rel = (t: number | undefined) => (t == null ? -1 : Math.max(0, t - from))
   return {
     hz, frames,
-    points: [{ id: 'bar', every: 1, at: at.map(p => p && { x: p.x - x0, y: p.y - y0 }) }],
+    points: ways.map(p => ({ ...p, at: p.at.map(a => a && { x: a.x - x0, y: a.y - y0 }) })),
     reps: reps.slice(0, MAX_REPS).map(r => ({ low: rel(r.low), high: rel(r.high), up0: rel(r.up.t0), up1: rel(r.up.t1), down0: rel(r.down?.t0), down1: rel(r.down?.t1), mean: r.up.mean })),
   }
 }

@@ -27,7 +27,7 @@ describe('createSession', () => {
     expect(set.analysis.reps.length).toBe(3)
     expect(set.analysis.rom).toBeCloseTo(0.38, 1)
     expect(set.fps).toBe(30)
-    expect(set.track!.reps.length).toBe(3)
+    expect(set.mmPerPx).toBeCloseTo(1.6)
     expect(isSure(set.analysis)).toBe(true)
     expect(s.phase).toBe('ready')
     expect(s.take()).toBeNull()

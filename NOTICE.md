@@ -46,6 +46,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Pose model and its runtime
+
+Measuring a set by the body (`frontend/src/lib/motion/`) uses **MoveNet SinglePose Lightning** by Google
+(`frontend/public/pose/movenet.tflite`, the float16 TensorFlow Lite file as published on TensorFlow Hub, unchanged)
+and **LiteRT.js** by Google (`@litertjs/core`), both under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). They run on the device; nothing is sent anywhere.
+
 ## Exercise media (stills and animations)
 
 The exercise stills and animations in `catalogue/media/` (and inside the published container

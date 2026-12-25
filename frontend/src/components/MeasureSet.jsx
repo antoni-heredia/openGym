@@ -1,9 +1,10 @@
-// Measuring a set with the camera (lib/motion): lean the phone against something with the bar in
-// view, tap the coloured disc on its end once, and lift. It sees the set begin and end by itself,
-// says how it went, keeps it on the set it belongs to and waits for the next one, so between sets
-// nobody has to touch the phone.
+// Measuring a set with the camera (lib/motion): lean the phone against something and lift. It goes
+// by a coloured disc on the bar (tapped once), by the lifter's own body, or by both: the disc for
+// the speed, the body for the figure, the reps of a curl and its angles. It sees the set begin and
+// end by itself, says how it went, keeps it on the set it belongs to and waits for the next one, so
+// between sets nobody has to touch the phone.
 //
-// What it keeps are numbers and the path of the disc, never the picture. It never ticks a set or
+// What it keeps are numbers and the way the points moved, never the picture. It never ticks a set or
 // changes its reps or weight. A single lift alone may be someone loading the bar, so that one is
 // only kept after a tap (session.ts isSure).
 import { useEffect, useRef, useState } from 'react'
@@ -23,14 +24,19 @@ import { openCamera, onFrames, readerOf } from '../lib/motion/camera.ts'
 import { createTracker, pickDisc, GOOD_D } from '../lib/motion/track.ts'
 import { createSession, isSure, UPRIGHT } from '../lib/motion/session.ts'
 import { watchUp } from '../lib/motion/gravity.ts'
+import { trackOf } from '../lib/motion/codec.ts'
+import { bodyFirst, bodyOf, BONES, clearerSide, figureOf, headOf, JOINTS, leadOf, leadPoint, sideOn, trunkMm } from '../lib/motion/body.ts'
+import { createPoseFinder } from '../lib/motion/pose.ts'
 import { attachMotion, detachMotion, motionFile, motionOf, motionStaysHere, nextToMeasure, summaryOf } from '../lib/motion/set-motion.ts'
 import { discMm, setDiscMm, saysResult, setSaysResult, DISC_MM } from '../lib/motion/prefs.ts'
-import { fmtSpeed, motionLine, RepColumns } from './MotionPlayer.jsx'
+import { fmtSec, fmtSpeed, motionLine, RepColumns } from './MotionPlayer.jsx'
 import { Button, Stepper } from './ui.jsx'
 import Icon from './Icon.jsx'
 
 const toast = m => useUI.getState().toast(m)
 const LOST = 1.2            // s without the disc before the screen says so
+const LOOK = 10             // poses before an arm is picked to go by
+const POSES = 4800          // kept of the last minutes, for the figure
 
 // The disc of the last time, so the next set of the workout needs no tap.
 let known = null
@@ -66,29 +72,52 @@ export default function MeasureSet({ at, close }) {
   const [says, setSays] = useState(saysResult)
   const [small, setSmall] = useState(false)
   const [target, setTarget] = useState(() => nextToMeasure(entry, at.set) ?? at.set)
-  const box = useRef({ read: null, tracker: null, session: null, up: UPRIGHT })
-  // What the frame loop reads without being started again.
-  const now = useRef({})
-  now.current = { S, user, config, target, says, mm }
-  useWakeLock(true)
-
+  const box = useRef({ read: null, tracker: null, session: null, up: UPRIGHT, poses: [], side: null, finder: null })
   const ex = exOr(entry?.id)
   const axis = ex.eq === 'sled machine' ? 'path' : 'vertical'
+  const lead = useRef(leadOf(ex)).current
+  const [body, setBody] = useState(() => bodyFirst(ex))
+  const [byDisc, setByDisc] = useState(false)
+  const [aside, setAside] = useState(null)      // the lifter seen from the side: true, false, or not seen yet
+  // What the frame loop reads without being started again.
+  const now = useRef({})
+  now.current = { S, user, config, target, says, mm, body }
+  useWakeLock(true)
+
+  const trunk = trunkMm(S.heightCm)
   const newSession = width => createSession({ mm: width, axis, up: box.current.up })
+  // By the body: its point already comes with up as up (body.ts leadPoint).
+  const bodySession = () => createSession({ mm: trunk, body: true })
 
   const follow = (picked, t0, lost = false) => {
     const v = video.current
     known = picked
     box.current.tracker = createTracker({ width: v.videoWidth, height: v.videoHeight }, picked, t0, { lost })
     box.current.session = newSession(now.current.mm)
+    box.current.state = null
+    setByDisc(true)
     setHint(null)
     setSmall(!lost && picked.disc.d < GOOD_D)
     setPhase(lost ? 'lost' : 'ready')
   }
 
+  // What was seen of the lifter during `set`, joined to it: the figure and each rep's angles.
+  const complete = set => {
+    const b = box.current, first = set.samples[0]?.t ?? 0, end = set.samples.at(-1)?.t ?? 0
+    const seen = b.poses.filter(p => p.t >= first && p.t <= end)
+    const side = b.side || (lead ? clearerSide(seen.map(p => p.pose), lead) : 'r')
+    const enough = seen.length > 12
+    const figure = enough ? figureOf(seen, lead, side, b.up, set.mmPerPx).map(p => ({ ...p, every: 2 })) : []
+    const bar = b.tracker ? [{ id: 'bar', samples: set.samples }] : []
+    return {
+      ...set, byBody: !b.tracker,
+      track: trackOf([...bar, ...figure], set.analysis.reps),
+      body: enough && lead ? { angle: lead.angle, reps: bodyOf(seen, set.analysis.reps, lead, side, b.up), only: !b.tracker } : null,
+    }
+  }
   const store = async (set, index) => {
     const c = now.current
-    const summary = summaryOf(set.analysis)
+    const summary = summaryOf(set.analysis, { body: set.body })
     let file = null
     if (set.track) {
       try {
@@ -102,11 +131,12 @@ export default function MeasureSet({ at, close }) {
     return kept
   }
 
-  const finish = async set => {
+  const finish = async raw => {
+    const set = complete(raw)
     const { target: index, says: aloud } = now.current
-    const n = motionOf({ motion: summaryOf(set.analysis) })
+    const n = motionOf({ motion: summaryOf(set.analysis, { body: set.body }) })
     if (!n) return
-    const sure = isSure(set.analysis) && index != null
+    const sure = isSure(set.analysis, set.byBody) && index != null
     setLast({ n, set, index, kept: false, sure })
     if (aloud) speak(tn('{0} rep', '{0} reps', n.reps.length) + (n.loss != null ? '. ' + t('{0}% slower at the end', Math.round(n.loss * 100)) : ''), voiceOpts(now.current.S))
     if (sure) await keep(set, index)
@@ -117,13 +147,45 @@ export default function MeasureSet({ at, close }) {
     const active = useStore.getState().S.active
     setTarget(nextToMeasure(active?.entries?.[at.entry], index))
   }
-  const finishRef = useRef(finish)
-  finishRef.current = finish
+  const calls = useRef({})
+  calls.current = { finish, complete, store }
+
+  // One step of the session, whoever feeds it: the disc on every frame, or the body on its own.
+  const step = (p, lost) => {
+    const b = box.current
+    const state = p === 'lifting' ? 'lifting' : lost ? 'lost' : 'ready'
+    if (state !== b.state) { b.state = state; setPhase(state); if (state === 'lifting') { setLast(null); b.shown = 0 } }
+    const { reps: seen } = b.session.analysis
+    if (p === 'lifting' && seen.length !== b.shown) { b.shown = seen.length; setReps(seen.map(r => ({ mean: r.up.mean, up: r.up.t1 - r.up.t0 }))) }
+    if (p === 'done') { const set = b.session.take(); b.state = null; b.shown = 0; if (set) calls.current.finish(set) }
+  }
+  const onPose = (pose, time) => {
+    const b = box.current
+    b.poses.push({ t: time, pose })
+    if (b.poses.length > POSES) b.poses.splice(0, 600)
+    b.pose = { t: time, pose }
+    const view = sideOn(pose)
+    b.view = view === null ? b.view ?? null : (b.view ?? (view ? 1 : 0)) * 0.9 + (view ? 0.1 : 0)
+    const looks = b.view == null ? null : b.view > 0.5
+    if (looks !== b.looks) { b.looks = looks; setAside(looks) }
+    if (b.tracker || !lead) return
+    // The arm to go by is picked while nothing is happening, and kept through the set.
+    if (!b.session) { b.session = bodySession(); b.seenAt = -Infinity }
+    if (b.session.phase === 'ready' && b.poses.length >= LOOK && b.poses.length % LOOK === 0) {
+      const side = clearerSide(b.poses.slice(-3 * LOOK).map(p => p.pose), lead)
+      if (side !== b.side && b.session.analysis.reps.length === 0) { b.side = side; b.session = bodySession() }
+    }
+    const point = b.side ? leadPoint(pose, lead, b.side, b.up, trunk) : null
+    if (point) b.seenAt = time
+    step(b.session.push(time, point), time - b.seenAt > LOST)
+  }
+  calls.current.onPose = onPose
+  calls.current.step = step
 
   // The camera, and what happens on each of its frames.
   useEffect(() => {
     const v = video.current
-    let stop = null, offFrames = null, done = false, shown = 0
+    let stop = null, offFrames = null, done = false
     const measure = () => { if (v.videoWidth) setRatio(v.videoWidth / v.videoHeight) }
     const offUp = watchUp(up => { box.current.up = up; if (box.current.session?.phase === 'ready') box.current.session.setUp(up) })
     v.addEventListener('loadedmetadata', measure)
@@ -132,16 +194,11 @@ export default function MeasureSet({ at, close }) {
       const b = box.current
       if (!v.videoWidth) return
       b.time = time
-      if (!b.tracker) { if (known && !b.tried) { b.tried = true; follow(known, time, true) } return }
-      const disc = b.tracker.next(b.read, time)
-      const p = b.session.push(time, disc)
-      draw(ring.current, v, disc)
-      const lost = b.tracker.lostFor(time) > LOST
-      const state = p === 'lifting' ? 'lifting' : lost ? 'lost' : 'ready'
-      if (state !== b.state) { b.state = state; setPhase(state); if (state === 'lifting') { setLast(null); shown = 0 } }
-      const count = b.session.analysis.reps.length
-      if (p === 'lifting' && count !== shown) { shown = count; setReps(b.session.analysis.reps.map(r => ({ mean: r.up.mean }))) }
-      if (p === 'done') { const set = b.session.take(); b.state = null; shown = 0; if (set) finishRef.current(set) }
+      if (now.current.body) b.finder?.offer(v, time)
+      if (!b.tracker && known && !b.tried && !now.current.body) { b.tried = true; follow(known, time, true) }
+      const disc = b.tracker ? b.tracker.next(b.read, time) : null
+      if (b.tracker) calls.current.step(b.session.push(time, disc), b.tracker.lostFor(time) > LOST)
+      draw(ring.current, v, disc, now.current.body && b.pose && time - b.pose.t < 0.5 ? b.pose.pose : null)
     }
     ;(async () => {
       let off
@@ -161,11 +218,27 @@ export default function MeasureSet({ at, close }) {
       v.removeEventListener('resize', measure)
       stop?.()
       // Closed in the middle of a set, or before it was seen to end: what was done counts.
-      const set = box.current.session?.take(true)
-      if (set && isSure(set.analysis) && now.current.target != null) store(set, now.current.target)
+      const raw = box.current.session?.take(true)
+      if (raw && isSure(raw.analysis, !box.current.tracker) && now.current.target != null) calls.current.store(calls.current.complete(raw), now.current.target)
       box.current.session = null
     }
   }, [])
+
+  // The model of the body, only while it is wanted: it loads on the first use.
+  useEffect(() => {
+    if (!body) return undefined
+    const b = box.current
+    let over = false
+    b.finder = createPoseFinder({
+      on: (pose, time) => { if (!over) calls.current.onPose(pose, time) },
+      failed: () => { if (over) return; over = true; toast(t('The body can’t be followed on this device.')); setBody(false) },
+    })
+    return () => {
+      over = true
+      b.finder?.close(); b.finder = null; b.pose = null
+      if (!b.tracker) { b.session = null; b.state = null; setPhase('aim') }
+    }
+  }, [body])
 
   const tap = e => {
     const v = video.current, b = box.current
@@ -178,7 +251,7 @@ export default function MeasureSet({ at, close }) {
   }
   const resize = n => {
     setMm(n); setDiscMm(n)
-    if (box.current.session && phase !== 'lifting') box.current.session = newSession(n)
+    if (box.current.tracker && phase !== 'lifting') box.current.session = newSession(n)
   }
 
   const rows = viewEntry(S, entry)?.sets || []
@@ -191,14 +264,16 @@ export default function MeasureSet({ at, close }) {
   const drop = () => { update(s => { detachMotion(s, { entry: at.entry, set: last.index }) }); setTarget(last.index); setLast(null) }
 
   const say = error ? null
+    : body && !byDisc && lead && phase !== 'ready' ? t('Step into the picture')
     : phase === 'aim' ? t('Tap the disc on the bar')
     : phase === 'lost' ? t('Looking for the disc')
-    : phase === 'ready' ? (small ? t('Closer would be better') : t('Ready'))
+    : phase === 'ready' ? (byDisc && small ? t('Closer would be better') : body && aside === false ? t('Ready. From the side you also get angles') : t('Ready'))
     : null
   return <div className="mviewer mo-measure" role="dialog" aria-modal="true" aria-label={t('Measure')}>
     <div className="mviewer-bar">
       <button type="button" className="iconbtn" aria-label={t('Close')} onClick={close}><Icon name="xmark" /></button>
       <span className="mviewer-count">{exerciseNameText(ex)}</span>
+      <button type="button" className={'iconbtn' + (body ? '' : ' off')} aria-label={t('Follow the body')} aria-pressed={body} disabled={phase === 'lifting'} onClick={() => setBody(!body)}><Icon name="person" /></button>
       <button type="button" className={'iconbtn' + (says ? '' : ' off')} aria-label={t('Say the result')} aria-pressed={says} onClick={() => { setSays(!says); setSaysResult(!says) }}><Icon name="speaker" /></button>
     </div>
     <div className="pp-cam-stage" dir="ltr">
@@ -211,14 +286,14 @@ export default function MeasureSet({ at, close }) {
         : t('No camera available here.')}</div>}
       {phase === 'lifting' && <div className="mo-big" aria-live="polite">
         <b>{reps.length}</b>
-        {reps.length > 0 && <span>{t('{0} m/s', fmtSpeed(reps[reps.length - 1].mean))}</span>}
+        {reps.length > 0 && <span>{byDisc ? t('{0} m/s', fmtSpeed(reps[reps.length - 1].mean)) : t('{0} s up', fmtSec(reps[reps.length - 1].up))}</span>}
       </div>}
       {phase !== 'lifting' && last && <div className="mo-big done"><b>{last.n.reps.length}</b><span>{motionLine(last.n)}</span></div>}
       {(hint || (live && say)) && phase !== 'lifting' && <div className={'mo-say' + (hint ? ' warn' : phase === 'ready' && !small ? ' ok' : '')} role="status">{hint ? PICK_ERROR()[hint] : say}</div>}
     </div>
     <div className="mo-controls">
       {last && phase !== 'lifting' && <div className="mo-last">
-        <RepColumns reps={last.n.reps} />
+        <RepColumns reps={last.n.reps} rough={last.n.by === 'body'} />
         <div className="mo-last-row">
           <span>{last.kept ? t('Saved with {0}', name(last.index)) : last.sure ? t('Saving…') : name(target)}</span>
           {last.kept ? <Button size="sm" variant="tinted" icon="trash" onClick={drop}>{t('Remove')}</Button>
@@ -233,7 +308,7 @@ export default function MeasureSet({ at, close }) {
         <span><small>{t('Next up')}</small>{name(target)}</span>
         <button type="button" className="iconbtn" aria-label={t('Next set')} disabled={target != null && target >= rows.length - 1} onClick={() => move(1)}><Icon name="chevronRight" /></button>
       </div>
-      {phase !== 'lifting' && !last && <div className="mo-disc">
+      {phase !== 'lifting' && !last && (byDisc || !body || !lead) && <div className="mo-disc">
         <span>{t('Disc width')}</span>
         <Stepper value={mm / 10} step={DISC_MM.step / 10} min={DISC_MM.min / 10} max={DISC_MM.max / 10} unit="cm" ariaLabel={t('Disc width')} onChange={v => resize(Math.round(v * 10))} />
       </div>}
@@ -241,15 +316,29 @@ export default function MeasureSet({ at, close }) {
   </div>
 }
 
-// A ring around the disc, on a canvas the size of the frame.
-function draw(canvas, video, disc) {
+// The ring around the disc and the lines of the body, on a canvas the size of the frame.
+function draw(canvas, video, disc, pose) {
   if (!canvas) return
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { canvas.width = video.videoWidth; canvas.height = video.videoHeight }
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   ctx.clearRect(0, 0, canvas.width, canvas.height)
+  const w = Math.max(3, canvas.width / 180)
+  if (pose) {
+    const at = id => pose[JOINTS.indexOf(id)]
+    ctx.lineCap = 'round'
+    // Light on dark, so it shows on any wall and any shirt.
+    for (const [width, colour] of [[w * 2.2, 'rgba(0,0,0,.45)'], [w * 1.2, '#fff']]) {
+      ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.fillStyle = colour
+      ctx.beginPath()
+      for (const [a, b] of BONES) { const p = at(a), q = at(b); if (p.c > 0.25 && q.c > 0.25) { ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y) } }
+      ctx.stroke()
+      const head = headOf(pose)
+      if (head) { ctx.beginPath(); ctx.arc(head.x, head.y, width * 1.6, 0, 2 * Math.PI); ctx.fill() }
+    }
+  }
   if (!disc) return
-  ctx.lineWidth = Math.max(3, canvas.width / 180)
+  ctx.lineWidth = w
   ctx.strokeStyle = '#fff'
   ctx.beginPath()
   ctx.arc(disc.x, disc.y, disc.d / 2 + ctx.lineWidth * 1.5, 0, 2 * Math.PI)

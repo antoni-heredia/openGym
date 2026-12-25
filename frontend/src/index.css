@@ -1666,7 +1666,8 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
 .mo-say.ok{background:var(--acc);color:var(--on-acc)}
 .mo-say.warn{border-radius:16px;background:rgba(0,0,0,.8);box-shadow:inset 0 0 0 1.5px var(--orange)}
 /* Read from three metres away, on the bench. */
-.mo-big{position:absolute;top:10px;inset-inline:0;display:flex;flex-direction:column;align-items:center;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.75);pointer-events:none}
+.mo-big{position:absolute;top:0;inset-inline:0;padding:10px 0 48px;display:flex;flex-direction:column;align-items:center;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.6);pointer-events:none;
+  background:linear-gradient(rgba(0,0,0,.62) 55%,rgba(0,0,0,0))}
 .mo-big b{font-size:min(38cqw,30cqh,190px);line-height:.95;font-weight:700}
 .mo-big span{font-size:min(9cqw,44px);font-weight:600;text-align:center;padding-inline:12px}
 .mo-big.done b{font-size:min(28cqw,20cqh,130px)}
@@ -1691,6 +1692,7 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
 .mo-path.up{stroke-width:2}
 .mo-path.trail{stroke-width:4}
 .mo-bone{stroke:var(--label-2);stroke-width:4;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.mo-head{fill:var(--label-2)}
 .mo-dot{fill:var(--acc);stroke:var(--surface-2);stroke-width:2;vector-effect:non-scaling-stroke}
 .mo-now{position:absolute;top:8px;inset-inline-start:12px;font-size:var(--fs-footnote);font-weight:600;color:var(--label-2)}
 .mo-seek{flex:1;min-width:90px}

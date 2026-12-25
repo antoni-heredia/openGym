@@ -57,6 +57,8 @@ export interface SetAnalysis {
 export interface AnalyseOptions {
   /** 'path' follows a slanted track (a 45° leg press); the default only looks at the height. */
   axis?: 'vertical' | 'path'
+  /** The shortest way up that is a rep, in metres (MIN_ROM; a body trembles more than a disc). */
+  minRom?: number
 }
 
 /** Slower than this, in m/s, is standing still. */
@@ -246,7 +248,7 @@ const widestGap = (ts: Float64Array, t0: number, t1: number): number => {
 }
 
 /** The set in `samples` (in time order; a moment the load was not seen simply has no sample). */
-export function analyseSet(samples: Sample[], { axis = 'vertical' }: AnalyseOptions = {}): SetAnalysis {
+export function analyseSet(samples: Sample[], { axis = 'vertical', minRom = MIN_ROM }: AnalyseOptions = {}): SetAnalysis {
   const ok = samples.filter((s, i) => Number.isFinite(s.t) && Number.isFinite(s.x) && Number.isFinite(s.y) && (i === 0 || s.t > samples[i - 1]!.t))
   if (ok.length < 8) return EMPTY
   const ts = Float64Array.from(ok, s => s.t), xs = Float64Array.from(ok, s => s.x), ys = Float64Array.from(ok, s => s.y)
@@ -258,11 +260,11 @@ export function analyseSet(samples: Sample[], { axis = 'vertical' }: AnalyseOpti
   const c = curveOf(ts, s, dt)
 
   // A typical rep first (rough), then the cut with a hysteresis that fits it.
-  const rough = upSwings(c.p, turns(c.p, MIN_ROM * 0.8)).map(u => u.amp).filter(a => a >= MIN_ROM)
+  const rough = upSwings(c.p, turns(c.p, minRom * 0.8)).map(u => u.amp).filter(a => a >= minRom)
   if (!rough.length) return EMPTY
   const typical = median(rough.filter(a => a >= 0.4 * quantile(rough, 0.75)))
   const cut = turns(c.p, 0.3 * typical)
-  let ups = upSwings(c.p, cut).filter(u => u.amp >= 0.5 * typical && u.amp >= MIN_ROM)
+  let ups = upSwings(c.p, cut).filter(u => u.amp >= 0.5 * typical && u.amp >= minRom)
   if (!ups.length) return EMPTY
   if (ups.length >= 3) {
     const rom = median(ups.map(u => u.amp))
@@ -303,7 +305,7 @@ export function analyseSet(samples: Sample[], { axis = 'vertical' }: AnalyseOpti
       low: ts[u.a]!, high: ts[u.b]!, up, down,
       pause: came ? Math.max(0, up.t0 - came.t1) : null,
       rom: u.amp, drift, stick: stickingPoint(c, u.a, u.b, up.mean),
-      doubt: widestGap(ts, up.t0, up.t1) > GAP_UP || widestGap(ts, from, up.t1) > GAP_ANY,
+      doubt: widestGap(ts, up.t0, up.t1) > Math.max(GAP_UP, 3.2 * dt) || widestGap(ts, from, up.t1) > Math.max(GAP_ANY, 5 * dt),
     })
   }
   if (!reps.length) return EMPTY

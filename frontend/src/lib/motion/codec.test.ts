@@ -5,7 +5,7 @@ import { benchSet, filmed, seeded } from './synth.test-util.ts'
 import { sniffKind } from '../media-sniff.js'
 
 const samples = filmed(benchSet([1, 1.1, 1.4]), { from: 0.38, holes: [[6.9, 7.3]] })
-const track = trackOf(samples, analyseSet(samples).reps)!
+const track = trackOf([{ id: 'bar', samples }], analyseSet(samples).reps)!
 
 describe('the movement file', () => {
   it('comes back as it went in', () => {
@@ -20,7 +20,7 @@ describe('the movement file', () => {
   })
   it('is small: a bar for 40 seconds is under 3.5 KB', () => {
     const long = filmed(benchSet(Array.from({ length: 11 }, () => 1.2)), { from: 0.38 })
-    const t = trackOf(long, analyseSet(long).reps)!
+    const t = trackOf([{ id: 'bar', samples: long }], analyseSet(long).reps)!
     expect(t.frames / t.hz).toBeGreaterThan(38)
     expect(encodeTrack(t).length).toBeLessThan(3500)
   })

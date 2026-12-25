@@ -4,15 +4,16 @@
 //
 // Pure, on the clock of the frames, so a recorded video and the tests go through the same thing.
 import { analyseSet, EMPTY, type AnalyseOptions, type Sample, type SetAnalysis } from './reps.ts'
-import { trackOf, type Track } from './codec.ts'
-import type { Disc } from './track.ts'
 
 /** Which way is up in the frame, as a unit vector (the frame's y points down). */
 export interface Up { x: number; y: number }
 export const UPRIGHT: Up = { x: 0, y: -1 }
 
 export type SessionPhase = 'ready' | 'lifting' | 'done'
-export interface MeasuredSet { analysis: SetAnalysis; track: Track | null; samples: Sample[]; fps: number }
+/** What was followed, metres and seconds; `mmPerPx` puts anything else seen meanwhile on its scale. */
+export interface MeasuredSet { analysis: SetAnalysis; samples: Sample[]; fps: number; mmPerPx: number }
+/** Where the followed point is in a frame, and how big the thing its scale comes from. */
+export interface Point { x: number; y: number; d: number }
 
 const EVERY = 0.12         // s between two looks at the whole set, and a little more as it gets long
 const PER_SAMPLE = 1 / 15000
@@ -22,12 +23,18 @@ const STILL_ROOM = 0.03    // m the load may wander while it is still
 const BEFORE = 12          // s kept from before the first rep
 const LONGEST = 300        // s: a set that never ends is handed out anyway
 const LIFT_OFF = 0.15      // m
+const BODY_ROM = 0.1       // m: a joint is only good to a centimetre or two
+const RESTING = 5          // s without a new rep that end a body's set, or a rep and a half
 const SCALE_FRAMES = 45    // how many frames the disc's size is taken from
 
 export interface SessionOptions extends AnalyseOptions {
   /** The disc's real width in millimetres. */
   mm: number
   up?: Up
+  /** A joint of the lifter, not a disc (body.ts): it is never quite still, and after the last rep
+   *  the lifter walks up to the phone. So the set is over once no rep has come for a while, and
+   *  someone whose size has changed is not in the set's place any more. */
+  body?: boolean
 }
 
 interface Spot { t: number; x: number; y: number }
@@ -37,7 +44,7 @@ export interface Session {
   readonly analysis: SetAnalysis
   /** Millimetres to a pixel of the frame, or null before the disc was seen. */
   readonly mmPerPx: number | null
-  push(t: number, disc: Disc | null): SessionPhase
+  push(t: number, disc: Point | null): SessionPhase
   /** The set that has ended (or, with `now`, the one going on), and back to waiting. */
   take(now?: boolean): MeasuredSet | null
   setUp(up: Up): void
@@ -45,7 +52,8 @@ export interface Session {
 
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); return s[s.length >> 1]! }
 
-export function createSession({ mm, axis = 'vertical', up = UPRIGHT }: SessionOptions): Session {
+export function createSession({ mm, axis = 'vertical', up = UPRIGHT, body = false }: SessionOptions): Session {
+  const options: AnalyseOptions = { axis, minRom: body ? BODY_ROM : undefined }
   let phase: SessionPhase = 'ready'
   let spots: Spot[] = []
   let sizes: number[] = []
@@ -69,17 +77,27 @@ export function createSession({ mm, axis = 'vertical', up = UPRIGHT }: SessionOp
     return x1 >= x0 && Math.hypot(x1 - x0, y1 - y0) * k <= STILL_ROOM
   }
 
+  // A body's set: no rep for longer than one takes, and never less than a hard breath.
+  const rested = (now: number): boolean => {
+    const { reps } = analysis, last = reps[reps.length - 1]
+    if (!last) return false
+    const each = reps.length > 1 ? (last.high - reps[0]!.high) / (reps.length - 1) : 0
+    return now - Math.max(last.high, last.down?.t1 ?? 0) > Math.max(RESTING, Math.min(9, 1.6 * each))
+  }
+
   return {
     get phase() { return phase },
     get analysis() { return analysis },
     get mmPerPx() { return scale() },
     setUp(v) { dir = v },
-    push(t, disc) {
+    push(t, seen) {
       if (phase === 'done') return phase
+      // Someone nearer or farther than where the set was done: on the way to the phone.
+      const disc = body && seen && phase === 'lifting' && sizes.length && Math.abs(Math.log(seen.d / median(sizes))) > 0.3 ? null : seen
       if (disc) {
         // Its size is read while it hangs still: moving, it smears, and a smear is wider.
         const last = spots[spots.length - 1]
-        const slow = !last || Math.hypot(disc.x - last.x, disc.y - last.y) < disc.d * 0.03
+        const slow = body || !last || Math.hypot(disc.x - last.x, disc.y - last.y) < disc.d * 0.03
         if (phase === 'ready' && (slow || !sizes.length)) { sizes.push(disc.d); if (sizes.length > SCALE_FRAMES) sizes.shift() }
         if (!last || t > last.t) spots.push({ t, x: disc.x, y: disc.y })
         seenAt = t
@@ -90,10 +108,10 @@ export function createSession({ mm, axis = 'vertical', up = UPRIGHT }: SessionOp
         const from = t - BEFORE
         if (spots[0]!.t < from) spots = spots.filter(s => s.t >= from)
       }
-      analysis = analyseSet(metres(), { axis })
+      analysis = analyseSet(metres(), options)
       if (analysis.reps.length) phase = 'lifting'
       const k = (scale() || 0) / 1000
-      if (phase === 'lifting' && (still(t, k) || t - seenAt > GONE || t - (spots[0]?.t ?? t) > LONGEST)) {
+      if (phase === 'lifting' && ((body ? rested(t) : still(t, k)) || t - seenAt > GONE || t - (spots[0]?.t ?? t) > LONGEST)) {
         // One short lift and then nothing is the bar coming off its hooks, not a set.
         phase = analysis.reps.length === 1 && analysis.rom < LIFT_OFF ? 'ready' : 'done'
         if (phase === 'ready') { spots = spots.slice(-1); analysis = EMPTY }
@@ -104,7 +122,7 @@ export function createSession({ mm, axis = 'vertical', up = UPRIGHT }: SessionOp
       if (phase !== 'done' && !(now && analysis.reps.length)) return null
       const samples = metres()
       const steps = samples.slice(1).map((s, i) => s.t - samples[i]!.t)
-      const set: MeasuredSet = { analysis, track: trackOf(samples, analysis.reps), samples, fps: steps.length ? Math.round(1 / median(steps)) : 0 }
+      const set: MeasuredSet = { analysis, samples, fps: steps.length ? Math.round(1 / median(steps)) : 0, mmPerPx: scale() || 0 }
       phase = 'ready'; spots = []; analysis = EMPTY; looked = -Infinity
       return set
     },
@@ -114,5 +132,6 @@ export function createSession({ mm, axis = 'vertical', up = UPRIGHT }: SessionOp
 /**
  * Whether a set can be kept without asking: two reps are a set. One alone may be a heavy single, or
  * someone loading the bar or taking the disc off, so that one waits for a yes.
+ * A body also moves on its way to and from the phone, so there it takes three.
  */
-export const isSure = (a: SetAnalysis): boolean => a.reps.length >= 2 && a.reps.filter(r => r.drift > r.rom).length < a.reps.length / 2
+export const isSure = (a: SetAnalysis, body = false): boolean => a.reps.length >= (body ? 3 : 2) && (body || a.reps.filter(r => r.drift > r.rom).length < a.reps.length / 2)

@@ -81,6 +81,26 @@ const swStamp = {
   }
 }
 
+// The pose model's runtime (lib/motion/pose.worker.ts): LiteRT loads its own script and .wasm from a
+// folder, so they are served as files beside the model in public/pose/. Two builds of it: the one
+// for browsers with relaxed SIMD, and the one for the rest.
+const POSE_FILES = ['litert_wasm_internal', 'litert_wasm_compat_internal'].flatMap(n => [n + '.js', n + '.wasm'])
+const poseDir = fileURLToPath(new URL('./node_modules/@litertjs/core/wasm/', import.meta.url))
+const poseRuntime = {
+  name: 'opengym-pose-runtime',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const name = /\/pose\/([\w.]+)$/.exec(req.url.split('?')[0])?.[1]
+      if (!POSE_FILES.includes(name)) return next()
+      res.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript')
+      res.end(readFileSync(join(poseDir, name)))
+    })
+  },
+  generateBundle() {
+    for (const f of POSE_FILES) this.emitFile({ type: 'asset', fileName: 'pose/' + f, source: readFileSync(join(poseDir, f)) })
+  }
+}
+
 // The phone flavour says so in its index.html. A web build that ran into the same dist/ between
 // the mobile build and `cap sync` (two builds in one worktree) shipped the web shell inside an
 // APK: no Android-only settings, a service worker, the passkey login. scripts/check-mobile-bundle.mjs
@@ -111,7 +131,7 @@ export default defineConfig({
   // __SEASON_CLOCK__: the seasonal QA date hook (src/lib/season-clock.js), only in a build made
   // with VITE_SEASON_CLOCK=1 for screenshots. false everywhere else, so the hook is compiled out.
   define: { __APP_VERSION__: JSON.stringify(appVersion), __SEASON_CLOCK__: JSON.stringify(process.env.VITE_SEASON_CLOCK === '1') },
-  plugins: [react(), umami, flavor, swStamp, catalogueMedia],
+  plugins: [react(), umami, flavor, swStamp, catalogueMedia, poseRuntime],
   base: './',
   server: {
     // The Coach's core (payload, validator, prompts, HTTP adapters) lives in ../api/coach/core

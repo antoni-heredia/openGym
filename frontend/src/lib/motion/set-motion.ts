@@ -2,7 +2,9 @@
 //
 //   set.motion   the numbers of each rep, small enough for the synced profile (some 30 bytes a
 //                rep): { v: 1, at, src: 'live' | 'video', start, reps: [[mean, peak, rom, up, down,
-//                pause, flags]] } in mm/s, mm and hundredths of a second, -1 for what was not seen
+//                pause, flags]] } in mm/s, mm and hundredths of a second, -1 for what was not seen.
+//                Followed by the body (body.ts): by: 'body', angle: the joint, and per rep its
+//                smallest and largest angle and the trunk's swing, in degrees
 //   set.media    a ref to the movement itself (codec.ts), beside the set's form video: so it goes
 //                where the video goes, into the saved workout, the zip backup and the clean-up
 //                (lib/set-videos.js says how), without a rule of its own
@@ -16,11 +18,12 @@ import { isWarmupRow } from '../workout-model.ts'
 import { sha256Hex } from '../sha256.js'
 import { encodeTrack, MOTION_MIME, type Track } from './codec.ts'
 import { lossOf, type SetAnalysis } from './reps.ts'
+import type { AngleId, RepBody } from './body.ts'
 
 export type MotionSource = 'live' | 'video'
 /** Metres a second, metres and seconds. */
-export interface RepNumbers { mean: number; peak: number; rom: number; up: number; down: number | null; pause: number | null; doubt: boolean }
-export interface MotionNumbers { reps: RepNumbers[]; loss: number | null; best: number; src: MotionSource; at: number }
+export interface RepNumbers { mean: number; peak: number; rom: number; up: number; down: number | null; pause: number | null; doubt: boolean; min: number | null; max: number | null; swing: number | null }
+export interface MotionNumbers { reps: RepNumbers[]; loss: number | null; best: number; src: MotionSource; at: number; by: 'disc' | 'body'; angle: AngleId | null }
 export interface MediaRef { kind: string; hash: string; mime: string; size: number; width: number; height: number; at: number; dur?: number; local?: boolean }
 /** Which set: the entry's and the row's index in the session in progress. */
 export interface SetAt { entry: number; set: number }
@@ -35,16 +38,21 @@ const DOUBT = 1
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** The numbers of a set as they are kept. */
-export function summaryOf(a: SetAnalysis, { src = 'live' as MotionSource, at = Date.now() } = {}) {
+export function summaryOf(a: SetAnalysis, { src = 'live', at = Date.now(), body = null }: { src?: MotionSource; at?: number; body?: { angle: AngleId; reps: RepBody[]; only: boolean } | null } = {}) {
   const cs = (s: number | null) => (s === null ? -1 : Math.round(s * 100))
+  const deg = (n: number | null | undefined) => (n == null ? -1 : n)
   return {
-    v: VERSION, at, src, start: a.start,
-    reps: a.reps.slice(0, REPS_MAX).map(r => [
+    v: VERSION, at, src, start: a.start, ...(body ? { angle: body.angle } : {}), ...(body?.only ? { by: 'body' } : {}),
+    reps: a.reps.slice(0, REPS_MAX).map((r, i) => [
       Math.round(r.up.mean * 1000), Math.round(r.up.peak * 1000), Math.round(r.rom * 1000),
       cs(r.up.t1 - r.up.t0), cs(r.down ? r.down.t1 - r.down.t0 : null), cs(r.pause), r.doubt ? DOUBT : 0,
+      ...(body ? [deg(body.reps[i]?.min), deg(body.reps[i]?.max), deg(body.reps[i]?.swing)] : []),
     ]),
   }
 }
+
+const ANGLES = ['elbow', 'knee', 'hip', 'shoulder']
+const degrees = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 360 ? (v as number) : null)
 
 /** What was measured of `set`, or null: it can come from any device or file, so it is checked. */
 export function motionOf(set: unknown): MotionNumbers | null {
@@ -55,10 +63,10 @@ export function motionOf(set: unknown): MotionNumbers | null {
     if (!Array.isArray(r) || r.length < 7 || !r.slice(0, 7).every(x => Number.isInteger(x) && x >= -1 && x <= 60000)) return null
     const [mean, peak, rom, up, down, pause, flags] = r as [number, number, number, number, number, number, number]
     if (mean < 0 || peak < 0 || rom < 0 || up < 0) return null
-    reps.push({ mean: mean / 1000, peak: peak / 1000, rom: rom / 1000, up: up / 100, down: down < 0 ? null : down / 100, pause: pause < 0 ? null : pause / 100, doubt: (flags & DOUBT) !== 0 })
+    reps.push({ mean: mean / 1000, peak: peak / 1000, rom: rom / 1000, up: up / 100, down: down < 0 ? null : down / 100, pause: pause < 0 ? null : pause / 100, doubt: (flags & DOUBT) !== 0, min: degrees(r[7]), max: degrees(r[8]), swing: degrees(r[9]) })
   }
   const speeds = reps.map(r => r.mean)
-  return { reps, loss: lossOf(speeds), best: Math.max(...speeds), src: m.src === 'video' ? 'video' : 'live', at: typeof m.at === 'number' && m.at > 0 ? m.at : 0 }
+  return { reps, loss: lossOf(speeds), best: Math.max(...speeds), src: m.src === 'video' ? 'video' : 'live', at: typeof m.at === 'number' && m.at > 0 ? m.at : 0, by: m.by === 'body' ? 'body' : 'disc', angle: ANGLES.includes(m.angle as string) ? (m.angle as AngleId) : null }
 }
 
 /** The refs of a set's movement (at most one), checked. */

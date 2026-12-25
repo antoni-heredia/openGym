@@ -9,6 +9,7 @@ import { nameIn } from '../lib/a11y-name.js'
 import { mediaStore } from '../lib/media-store.js'
 import { fetchToStore } from '../lib/media-sync.js'
 import { decodeTrack, placeAt } from '../lib/motion/codec.ts'
+import { BONES } from '../lib/motion/body.ts'
 import { Slider } from './ui.jsx'
 import Icon from './Icon.jsx'
 
@@ -16,18 +17,15 @@ const BAR_H = 64            // px, the tallest column
 const PAD = 60              // mm around the path
 const MIN_W = 420           // mm: a straight path still gets some room beside it
 const GRID = 100            // mm between two lines
-// The joints a body is drawn with; a pair whose points are not in the file is not drawn.
-const BONES = [
-  ['l_shoulder', 'r_shoulder'], ['l_hip', 'r_hip'], ['l_shoulder', 'l_hip'], ['r_shoulder', 'r_hip'],
-  ['l_shoulder', 'l_elbow'], ['l_elbow', 'l_wrist'], ['r_shoulder', 'r_elbow'], ['r_elbow', 'r_wrist'],
-  ['l_hip', 'l_knee'], ['l_knee', 'l_ankle'], ['r_hip', 'r_knee'], ['r_knee', 'r_ankle'],
-]
-
 /** Always two decimals: a tenth of a metre a second is the difference between easy and failing. */
 export const fmtSpeed = v => v.toLocaleString(dateLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const fmtSec = v => v.toLocaleString(dateLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const pct = x => Math.round(x * 100)
-/** "0.31 m/s · 28% slower": a set in a line. */
-export const motionLine = n => t('{0} m/s', fmtSpeed(n.reps.reduce((a, r) => a + r.mean, 0) / n.reps.length)) + (n.loss != null && pct(n.loss) > 0 ? ' · ' + t('{0}% slower', pct(n.loss)) : '')
+const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length
+/** "0.31 m/s · 28% slower": a set in a line. By the body alone a speed is only rough, so there it is
+ *  how long each rep took to lift. */
+export const motionLine = n => (n.by === 'body' ? t('{0} s up', fmtSec(mean(n.reps.map(r => r.up)))) : t('{0} m/s', fmtSpeed(mean(n.reps.map(r => r.mean)))))
+  + (n.loss != null && pct(n.loss) > 0 ? ' · ' + t('{0}% slower', (n.by === 'body' ? '≈' : '') + pct(n.loss)) : '')
 
 /** The badge under a set row: how many reps were seen and how fast, a tap opens the player. */
 export function MotionBadge({ n, open, onToggle }) {
@@ -40,27 +38,41 @@ export function MotionBadge({ n, open, onToggle }) {
 }
 
 /** One column per rep, as tall as it was fast. The fastest and the last say their number. */
-export function RepColumns({ reps, sel = -1, onPick }) {
+export function RepColumns({ reps, sel = -1, onPick, rough = false }) {
+  const say = v => (rough ? '≈' : '') + fmtSpeed(v)
   const best = Math.max(...reps.map(r => r.mean), 0.01)
   const top = reps.findIndex(r => r.mean === best)
   return <div className="mo-cols" role="group" aria-label={t('Speed of each rep')} dir="ltr">
     {reps.map((r, i) => <button key={i} type="button" className={'mo-col' + (sel === i ? ' on' : '') + (r.doubt ? ' doubt' : '')} disabled={!onPick}
-      aria-pressed={onPick ? sel === i : undefined} aria-label={nameIn(t('Rep {0}', i + 1), t('{0} m/s', fmtSpeed(r.mean)))} onClick={() => onPick?.(sel === i ? -1 : i)}>
-      <span className="mo-val">{i === top || i === reps.length - 1 || i === sel ? fmtSpeed(r.mean) : ''}</span>
+      aria-pressed={onPick ? sel === i : undefined} aria-label={nameIn(t('Rep {0}', i + 1), t('{0} m/s', say(r.mean)))} onClick={() => onPick?.(sel === i ? -1 : i)}>
+      <span className="mo-val">{i === top || i === reps.length - 1 || i === sel ? say(r.mean) : ''}</span>
       <span className="mo-bar" style={{ height: Math.max(3, (BAR_H * r.mean) / best) }} />
       <span className="mo-n">{i + 1}</span>
     </button>)}
   </div>
 }
 
-/** Every number of every rep. */
-export function RepTable({ reps, sel = -1 }) {
+const ANGLE_NAME = () => ({ elbow: t('Elbow'), knee: t('Knee'), hip: t('Hip'), shoulder: t('Shoulder') })
+
+/** Every number of every rep: the speed of a disc, the angles of a body, whichever there are. */
+export function RepTable({ n, sel = -1 }) {
   const s = v => (v == null ? '–' : fmtNum(Math.round(v * 10) / 10))
+  const { reps } = n, disc = n.by !== 'body'
+  const angles = !!n.angle && reps.some(r => r.max != null)
+  const cols = [
+    disc && ['m/s', r => fmtSpeed(r.mean)],
+    [t('Up'), r => s(r.up)], [t('Down'), r => s(r.down)],
+    !(disc && angles) && [t('Paused for'), r => s(r.pause)],
+    disc && ['cm', r => Math.round(r.rom * 100)],
+    angles && [ANGLE_NAME()[n.angle], r => (r.max == null ? '–' : r.min + '–' + r.max + '°')],
+    // Leaning is part of a squat or a deadlift; in a curl or a press it is the swing that helps.
+    angles && [n.angle === 'knee' || n.angle === 'hip' ? t('Trunk') : t('Swing'), r => (r.swing == null ? '–' : r.swing + '°')],
+  ].filter(Boolean)
   return <table className="mo-table">
-    <thead><tr><th scope="col">{t('Rep')}</th><th scope="col">m/s</th><th scope="col">{t('Up')}</th><th scope="col">{t('Down')}</th><th scope="col">{t('Paused for')}</th><th scope="col">cm</th></tr></thead>
+    <thead><tr><th scope="col">{t('Rep')}</th>{cols.map(([h]) => <th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{reps.map((r, i) => <tr key={i} className={sel === i ? 'on' : undefined}>
-      <th scope="row">{i + 1}{r.doubt && <span title={t('The bar was out of sight for a moment')} aria-label={t('The bar was out of sight for a moment')}> ?</span>}</th>
-      <td>{fmtSpeed(r.mean)}</td><td>{s(r.up)}</td><td>{s(r.down)}</td><td>{s(r.pause)}</td><td>{Math.round(r.rom * 100)}</td>
+      <th scope="row">{i + 1}{r.doubt && <span title={t('Out of sight for a moment')} aria-label={t('Out of sight for a moment')}> ?</span>}</th>
+      {cols.map(([h, f]) => <td key={h}>{f(r)}</td>)}
     </tr>)}</tbody>
   </table>
 }
@@ -147,7 +159,7 @@ export default function MotionPlayer({ m, n, onRemove, autoPlay = true }) {
     return () => cancelAnimationFrame(id)
   }, [playing, track, rate, from, to])
 
-  const bar = track?.points.find(p => p.id === 'bar') || track?.points[0]
+  const bar = track?.points[0]
   const paths = useMemo(() => {
     if (!track || !bar) return null
     const r = track.reps[sel]
@@ -164,11 +176,13 @@ export default function MotionPlayer({ m, n, onRemove, autoPlay = true }) {
       <div className="mo-stage" dir="ltr">
         <svg viewBox={`${box.x} ${-(box.y + box.h)} ${box.w} ${box.h}`} role="img" aria-label={t('How the load moved')}>
           {grid.map(y => <line key={y} className="mo-grid" x1={box.x} x2={box.x + box.w} y1={-y} y2={-y} />)}
-          <path className="mo-path" d={paths.all} />
+          {/* The way of every rep at once reads as one line for a bar, and as a scribble for a hand. */}
+          {bar.id === 'bar' && <path className="mo-path" d={paths.all} />}
           {paths.down && <path className="mo-path down" d={paths.down} />}
           {paths.up && <path className="mo-path up" d={paths.up} />}
           <path className="mo-path trail" d={pathOf(track, bar, Math.max(from, at - 0.5), at)} />
           {BONES.map(([a, b]) => now[a] && now[b] && <line key={a + b} className="mo-bone" x1={now[a].x} y1={-now[a].y} x2={now[b].x} y2={-now[b].y} />)}
+          {now.head && <circle className="mo-head" cx={now.head.x} cy={-now.head.y} r={box.h * 0.04} />}
           {dot && <circle className="mo-dot" cx={dot.x} cy={-dot.y} r={box.h * 0.022} />}
         </svg>
         {doing >= 0 && <span className="mo-now">{t('Rep {0}', doing + 1)}</span>}
@@ -184,8 +198,8 @@ export default function MotionPlayer({ m, n, onRemove, autoPlay = true }) {
     </>}
     {!track && m && <div className="small dim">{status === 'loading' ? t('Loading…') : status === 'elsewhere' ? t('The movement is on the phone that measured it') : t('The movement isn’t on this device')}</div>}
     {n && <>
-      <RepColumns reps={n.reps} sel={sel} onPick={track ? setSel : undefined} />
-      <RepTable reps={n.reps} sel={sel} />
+      <RepColumns reps={n.reps} sel={sel} onPick={track ? setSel : undefined} rough={n.by === 'body'} />
+      <RepTable n={n} sel={sel} />
     </>}
     {onRemove && <button type="button" className="mo-remove" onClick={onRemove}><Icon name="trash" />{t('Remove measurement')}</button>}
   </div>

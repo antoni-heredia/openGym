@@ -19,6 +19,8 @@ export function lazyAssets(bundle) {
   const out = []
   for (const [file, item] of Object.entries(bundle)) {
     if (!/\.(?:js|css)$/.test(file)) continue
+    // The pose model's runtime (vite.config.js poseRuntime): megabytes, for whoever measures.
+    if (file.startsWith('pose/')) continue
     // A dynamic stylesheet import leaves an empty JS facade chunk in pre-post bundles; skip it
     // since Vite does not emit a file for it.
     if (item.type === 'chunk' && typeof item.code === 'string' && !item.code.trim()) continue

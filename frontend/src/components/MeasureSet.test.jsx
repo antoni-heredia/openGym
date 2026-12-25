@@ -24,6 +24,9 @@ vi.mock('../lib/motion/track.ts', () => ({
   createTracker: (f, p, t0) => { let seen = t0; return { next: (r, t) => { if (cam.disc) seen = t; return cam.disc }, lostFor: t => t - seen } },
 }))
 
+const pose = vi.hoisted(() => ({ on: null, closed: 0, failed: null }))
+vi.mock('../lib/motion/pose.ts', () => ({ createPoseFinder: o => { pose.on = o.on; pose.failed = o.failed; return { offer() {}, rate: 15, close: () => { pose.closed++ } } } }))
+
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { _setLangState } from '../lib/i18n-core.ts'
@@ -126,6 +129,45 @@ describe('measuring', () => {
     await tapDisc(host)
     await lift([1, 1])
     expect(motionRefOf(sets()[1]).local).toBe(true)
+  })
+})
+
+describe('by the body', () => {
+  // A curl seen from the side: the hand goes up and down 0.4 trunks beside a trunk of 200 px.
+  const JO = ['nose', 'l_eye', 'r_eye', 'l_ear', 'r_ear', 'l_shoulder', 'r_shoulder', 'l_elbow', 'r_elbow', 'l_wrist', 'r_wrist', 'l_hip', 'r_hip', 'l_knee', 'r_knee', 'l_ankle', 'r_ankle']
+  const body = y => { const m = { shoulder: [360, 500], elbow: [365, 630], wrist: [400, 740 - y * 180], hip: [360, 700], knee: [365, 890], ankle: [360, 1080] }; return JO.map(id => { const [x, h] = m[id.slice(2)] || [370, 440]; return { x: x + (id[0] === 'r' ? 8 : 0), y: h, c: id[0] === 'l' ? 0.8 : 0.5 } }) }
+  const curl = async n => {
+    const legs = [{ to: 0, sec: 2 }]
+    for (let i = 0; i < n; i++) legs.push({ to: 1, sec: 1.2 }, { to: 1, sec: 0.3 }, { to: 0, sec: 1.3 }, { to: 0, sec: 0.4 })
+    legs.push({ to: 0, sec: 8 })
+    await act(async () => { for (const p of filmed(legs, { fps: 15, noise: 0.01 })) pose.on(body(p.y), p.t) })
+    await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+  }
+  beforeEach(() => { pose.on = null; useStore.setState(s => ({ S: { ...s.S, active: { ...s.S.active, entries: [{ ...s.S.active.entries[0], id: '0312' }] } } })) })
+  it('a hammer curl needs no disc: reps, angles and the figure, on its set', async () => {
+    const host = await open()
+    expect(host.textContent).toContain('Step into the picture')
+    await curl(4)
+    const n = motionOf(sets()[1])
+    expect(n).toMatchObject({ by: 'body', angle: 'elbow' })
+    expect(n.reps.length).toBe(4)
+    expect(n.reps[0].max - n.reps[0].min).toBeGreaterThan(40)
+    expect(n.reps[0].swing).toBeLessThan(5)
+    let view
+    await act(async () => { view = render(<MotionPlayer m={motionRefOf(sets()[1])} n={n} autoPlay={false} />); await new Promise(r => setTimeout(r, 20)) })
+    expect(view.querySelectorAll('.mo-bone').length).toBe(12)
+    expect(view.querySelector('.mo-head')).not.toBeNull()
+    expect(view.textContent).toContain('Elbow')
+    expect(view.textContent).not.toContain('m/s')
+  })
+  it('switched off, or not possible here, it goes back to the disc', async () => {
+    const host = await open()
+    await act(async () => { host.querySelector('[aria-label="Follow the body"]').click() })
+    expect(pose.closed).toBeGreaterThan(0)
+    expect(host.textContent).toContain('Tap the disc on the bar')
+    await act(async () => { host.querySelector('[aria-label="Follow the body"]').click() })
+    await act(async () => { pose.failed('no wasm') })
+    expect(host.textContent).toContain('Tap the disc on the bar')
   })
 })
 

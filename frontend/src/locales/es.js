@@ -1,6 +1,18 @@
 // Spanish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
   // --- Measuring a set with the camera (lib/motion) ---
+  "Out of sight for a moment": "Dejó de verse un momento",
+  "Step into the picture": "Ponte dentro de la imagen",
+  "Ready. From the side you also get angles": "Listo. De lado también verás los ángulos",
+  "Follow the body": "Seguir el cuerpo",
+  "The body can’t be followed on this device.": "Este dispositivo no puede seguir el cuerpo.",
+  "{0} s up": "{0} s de subida",
+  "Elbow": "Codo",
+  "Knee": "Rodilla",
+  "Hip": "Cadera",
+  "Shoulder": "Hombro",
+  "Swing": "Balanceo",
+  "Trunk": "Tronco",
   "Bar speed": "Velocidad de la barra",
   "Point the camera at the bar: reps, speed and path of every set.": "Apunta la cámara a la barra: repeticiones, velocidad y recorrido de cada serie.",
   "Measure bar speed": "Medir la velocidad",
@@ -17,7 +29,6 @@ export default {
   "Up": "Subida",
   "Down": "Bajada",
   "Paused for": "Pausa",
-  "The bar was out of sight for a moment": "La barra dejó de verse un momento",
   "How the load moved": "Cómo se movió la carga",
   "Moment of the set": "Momento de la serie",
   "The movement is on the phone that measured it": "El movimiento está en el móvil que lo midió",
