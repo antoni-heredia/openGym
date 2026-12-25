@@ -46,12 +46,9 @@ export default {
   "Tap the disc on the bar": "Toca el disco de la barra",
   "Looking for the disc": "Buscando el disco",
   "Closer would be better": "Mejor un poco más cerca",
-  "Ready": "Listo",
   "Say the result": "Decir el resultado",
   "No camera available here.": "Aquí no hay cámara.",
   "Saved with {0}": "Guardado en {0}",
-  "Previous set": "Serie anterior",
-  "Next set": "Serie siguiente",
   "Disc width": "Ancho del disco",
   // --- Community: someone else's routine or exercise says it is community-made (Discord 12-11) ---
   "Made by someone in the community, not by a coach. Train within your limits.": "Lo ha hecho alguien de la comunidad, no un entrenador. Entrena dentro de tus límites.",
