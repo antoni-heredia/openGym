@@ -180,6 +180,8 @@ describe('by the body', () => {
     await curl(4, 0.6)
     expect(motionOf(sets()[1])).toBeNull()
     expect(host.querySelector('.mo-big b').textContent).toBe('4')
+    // How long the rep took, not how long it had taken when it was counted.
+    expect(parseFloat(host.querySelector('.mo-big span').textContent)).toBeGreaterThan(0.7)
     await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'End set').click(); await new Promise(r => setTimeout(r, 20)) })
     expect(motionOf(sets()[1]).reps.length).toBe(4)
     expect([...host.querySelectorAll('button')].some(b => b.textContent === 'End set')).toBe(false)

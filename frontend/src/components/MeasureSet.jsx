@@ -176,8 +176,10 @@ export default function MeasureSet({ at, close }) {
       if (state === 'ready' && !b.greeted) { b.greeted = true; tell(t('Ready')) }
     }
     const { reps: seen } = b.session.analysis
-    if (p === 'lifting' && seen.length !== b.shown) {
-      b.shown = seen.length
+    // A rep counts halfway up; its speed and its time are only right once it is up.
+    const top = seen[seen.length - 1], sign = top ? seen.length + ':' + top.up.t1.toFixed(1) : ''
+    if (p === 'lifting' && sign !== b.sign) {
+      b.sign = sign; b.shown = seen.length
       setReps(seen.map(r => ({ mean: r.up.mean, up: r.up.t1 - r.up.t0 })))
       if (seen.length > b.told) { b.told = seen.length; tell(String(seen.length), true) }
     }
