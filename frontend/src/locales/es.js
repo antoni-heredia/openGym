@@ -1,6 +1,7 @@
 // Spanish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
   // --- Measuring a set with the camera (lib/motion) ---
+  "Saving…": "Guardando…",
   "End set": "Terminar serie",
   "Set done": "Serie terminada",
   "Set done in {0}": "Termina en {0}",
